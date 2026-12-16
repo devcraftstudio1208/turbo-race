@@ -1,59 +1,1179 @@
-<!doctype html><html><head><meta charset="utf-8"><title>Turbo Race Remote</title>
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<link rel="manifest" href="manifest.json">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
-<style>
-*{box-sizing:border-box;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
-body{margin:0;height:100dvh;background:#05070f;color:#fff;font-family:"Press Start 2P",monospace;touch-action:none;overflow:hidden;padding:8px}
-#shell{height:100%;border-radius:38px;background:linear-gradient(160deg,#2b3150,#12162b);border:3px solid var(--c,#22d3ee);box-shadow:inset 0 2px 12px #fff2,0 0 24px var(--c,#22d3ee);display:grid;grid-template-columns:1fr 1.05fr 1fr;align-items:center;padding:10px}
-#stick{justify-self:center;width:min(27vw,58vh);aspect-ratio:1;border-radius:50%;background:#090c19;border:4px solid #39406a;position:relative;touch-action:none}
-#knob{position:absolute;left:29%;top:29%;width:42%;height:42%;border-radius:50%;background:radial-gradient(circle at 35% 30%,#5b668f,#1b2038);box-shadow:0 6px 12px #000;pointer-events:none}
-#stick:before,#stick:after{position:absolute;top:44%;font-size:14px;color:#66709c}
-#stick:before{content:"<";left:7%}#stick:after{content:">";right:7%}
-#mid{align-self:stretch;display:flex;flex-direction:column;justify-content:center;gap:10px;text-align:center}
-#screen{background:#06130d;border:4px solid #000;border-radius:12px;padding:12px 6px;color:#4ade80}
-#status{font-size:9px;line-height:1.7;margin-bottom:8px}
-input{width:104px;font:inherit;font-size:16px;text-align:center;background:#000;color:#4ade80;border:2px solid #14532d;border-radius:6px;padding:6px;user-select:text;-webkit-user-select:text}
-.s{font:inherit;font-size:8px;padding:11px 8px;border:0;border-radius:20px;background:#39406a;color:#fff;box-shadow:0 4px 0 #000}
-.row{display:flex;gap:6px;justify-content:center}
-#btns{justify-self:center;position:relative;width:min(29vw,66vh);aspect-ratio:1}
-.b{position:absolute;width:45%;aspect-ratio:1;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:clamp(7px,1.25vw,11px);box-shadow:0 6px 0 #0009,inset 0 3px 8px #fff4;touch-action:none}
-.b.on{transform:translateY(5px);box-shadow:0 1px 0 #0009;filter:brightness(1.4)}
-#rot{display:none}
-@media(orientation:portrait){#rot{display:flex;position:fixed;inset:0;z-index:9;background:#05070f;align-items:center;justify-content:center;text-align:center;font-size:13px;line-height:2}}
-</style></head><body>
-<div id="rot">TURN YOUR PHONE<br>SIDEWAYS</div>
-<div id="shell"><div id="stick"><div id="knob"></div></div>
-<div id="mid"><div id="screen"><div id="status">ENTER THE CODE</div><input id="code" inputmode="numeric" maxlength="4" placeholder="1234"></div>
-<div class="row"><button class="s" id="join">JOIN</button><button class="s" id="start">START</button></div>
-<div class="row"><button class="s" id="cam">CAMERA</button><button class="s" id="full">FULL</button></div></div>
-<div id="btns"><div class="b" data-k="n" style="left:27.5%;top:0;background:#ea580c">NITRO</div>
-<div class="b" data-k="b" style="left:0;top:54%;background:#dc2626">BRAKE</div>
-<div class="b" data-k="g" style="right:0;top:54%;background:#16a34a">GAS</div></div></div>
-<script src="peerjs.min.js"></script><script src="config.js"></script>
-<script>
-const $=i=>document.getElementById(i),st=$('status');let peer,conn,held={},steer=0,sid=null;
-function join(){const r=$('code').value.trim();if(!/^\d{4}$/.test(r))return st.textContent='ENTER THE 4-DIGIT CODE';
- if(peer)peer.destroy();st.textContent='CONNECTING...';peer=new Peer(window.PEER_OPTS||{});
- peer.on('open',()=>{conn=peer.connect('turborace-'+r);
-  conn.on('data',d=>{if(d.full)st.textContent='GAME IS FULL';else{st.textContent='YOU ARE PLAYER '+(d.p+1);$('shell').style.setProperty('--c',d.color)}});
-  conn.on('close',()=>st.textContent='DISCONNECTED. TAP JOIN')});
- peer.on('error',e=>st.textContent=e.type=='peer-unavailable'?'NO GAME WITH THAT CODE':'ERROR: '+e.type);}
-const tx=d=>conn&&conn.open&&conn.send(d);
-$('join').onclick=join;$('start').onclick=()=>tx({start:1});$('cam').onclick=()=>tx({cam:1});
-$('full').onclick=async()=>{try{await document.documentElement.requestFullscreen();await screen.orientation.lock('landscape')}catch(e){}};
-function send(){const k=Object.values(held);tx({s:steer,g:k.includes('g')||k.includes('n'),b:k.includes('b'),n:k.includes('n')});
- document.querySelectorAll('.b').forEach(b=>b.classList.toggle('on',k.includes(b.dataset.k)))}
-document.querySelectorAll('.b').forEach(b=>{
- b.onpointerdown=e=>{held[e.pointerId]=b.dataset.k;b.setPointerCapture(e.pointerId);navigator.vibrate&&navigator.vibrate(15);send()};
- b.onpointerup=b.onpointercancel=b.onlostpointercapture=e=>{delete held[e.pointerId];send()}});
-const S=$('stick'),kn=$('knob');
-function move(e){const r=S.getBoundingClientRect(),m=r.width*.3;let x=Math.max(-m,Math.min(m,e.clientX-r.left-r.width/2));
- kn.style.transform=`translateX(${x/(r.width*.42)*100}%)`;x/=m;steer=Math.abs(x)<.1?0:Math.round(x*100)/100;send()}
-S.onpointerdown=e=>{if(sid!==null)return;sid=e.pointerId;S.setPointerCapture(sid);move(e)};
-S.onpointermove=e=>{if(e.pointerId===sid)move(e)};
-S.onpointerup=S.onpointercancel=S.onlostpointercapture=e=>{if(e.pointerId!==sid)return;sid=null;steer=0;kn.style.transform='';send()};
-document.oncontextmenu=e=>e.preventDefault();
-setInterval(send,80);
-const q=new URLSearchParams(location.search).get('room');if(q){$('code').value=q;join()}
-</script></body></html>
+<!doctype html>
+<html>
+
+<head>
+    <meta charset="utf-8">
+    <title>Turbo Race Remote</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+    <link rel="manifest" href="manifest.json">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            margin: 0;
+            height: 100dvh;
+            background: #05070f;
+            color: #fff;
+            font-family: "Press Start 2P", monospace;
+            touch-action: none;
+            overflow: hidden;
+            padding: 6px;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        #shell {
+            height: 100%;
+            border-radius: 24px;
+            background: linear-gradient(160deg, #1e2542, #0d1124);
+            border: 3px solid var(--c, #22d3ee);
+            box-shadow: inset 0 2px 10px #fff2, 0 0 16px var(--c, #22d3ee);
+            display: flex;
+            flex-direction: column;
+            padding: 6px 10px;
+            gap: 6px;
+            position: relative;
+        }
+
+        /* Top Bar */
+        #topbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            background: #070e1d;
+            border: 2px solid #1e293b;
+            border-radius: 10px;
+            padding: 4px 8px;
+            font-size: clamp(6px, 1vw, 8px);
+            flex-shrink: 0;
+            white-space: nowrap;
+        }
+
+        #badge {
+            color: var(--c, #22d3ee);
+            flex-shrink: 0;
+        }
+
+        #telemetry {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            color: #4ade80;
+            overflow: hidden;
+            flex-shrink: 1;
+        }
+
+        #t-nitro-bar {
+            width: 44px;
+            height: 8px;
+            background: #1e293b;
+            border: 1px solid #475569;
+            display: inline-block;
+            vertical-align: middle;
+        }
+
+        #t-nitro-fill {
+            display: block;
+            height: 100%;
+            width: 100%;
+            background: #fb923c;
+        }
+
+        .top-btns {
+            display: flex;
+            gap: 4px;
+            flex-shrink: 0;
+        }
+
+        .pill {
+            font: inherit;
+            font-size: clamp(6px, 0.95vw, 7.5px);
+            padding: 6px 8px;
+            border: 0;
+            border-radius: 8px;
+            background: #334155;
+            color: #fff;
+            box-shadow: 0 2px 0 #000;
+            cursor: pointer;
+        }
+
+        .pill.on {
+            background: #22d3ee;
+            color: #05131a;
+        }
+
+        /* Join Room Bar */
+        #joinbar {
+            display: flex;
+            gap: 6px;
+            justify-content: center;
+            align-items: center;
+            font-size: 8px;
+            flex-shrink: 0;
+            padding: 2px 0;
+        }
+
+        #code {
+            width: 84px;
+            font: inherit;
+            font-size: 13px;
+            text-align: center;
+            background: #000;
+            color: #4ade80;
+            border: 2px solid #14532d;
+            border-radius: 6px;
+            padding: 4px;
+            user-select: text;
+            -webkit-user-select: text;
+        }
+
+        /* P1 Leader Control Bar */
+        #leader-bar {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 6px;
+            background: #0f172a;
+            border: 2px solid #facc15;
+            border-radius: 8px;
+            padding: 3px 6px;
+            font-size: 7px;
+            flex-shrink: 0;
+        }
+
+        .view {
+            flex: 1;
+            min-height: 0;
+            display: flex;
+        }
+
+        /* DRIVE VIEW */
+        #view-drive {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            align-items: center;
+            gap: 8px;
+            position: relative;
+        }
+
+        #view-drive.lefty #steer-zone {
+            order: 2;
+        }
+
+        #view-drive.lefty #btn-zone {
+            order: 1;
+        }
+
+        #steer-zone {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+        }
+
+        #stick,
+        #wheel {
+            width: min(32vw, 60vh);
+            aspect-ratio: 1;
+            border-radius: 50%;
+            background: #090c19;
+            border: 4px solid #334155;
+            position: relative;
+            touch-action: none;
+        }
+
+        #knob {
+            position: absolute;
+            left: 28%;
+            top: 28%;
+            width: 44%;
+            height: 44%;
+            border-radius: 50%;
+            background: radial-gradient(circle at 35% 30%, #64748b, #1e293b);
+            box-shadow: 0 6px 12px #000;
+            pointer-events: none;
+        }
+
+        #wheel-ring {
+            position: absolute;
+            inset: 10%;
+            border-radius: 50%;
+            border: 12px solid #1e293b;
+            box-shadow: inset 0 0 0 2px #475569;
+            pointer-events: none;
+        }
+
+        #wheel-spoke {
+            position: absolute;
+            left: 10%;
+            right: 10%;
+            top: 45%;
+            height: 10%;
+            background: #334155;
+            pointer-events: none;
+        }
+
+        #wheel-top {
+            position: absolute;
+            left: 45%;
+            top: 6%;
+            width: 10%;
+            height: 14%;
+            background: var(--c, #ef4444);
+            pointer-events: none;
+        }
+
+        #tilt-box {
+            text-align: center;
+            font-size: 8px;
+            line-height: 1.8;
+        }
+
+        #tilt-bar {
+            width: 140px;
+            height: 12px;
+            background: #090c19;
+            border: 2px solid #334155;
+            margin: 8px auto;
+            position: relative;
+        }
+
+        #tilt-dot {
+            position: absolute;
+            top: -2px;
+            left: 50%;
+            width: 10px;
+            height: 12px;
+            background: #22d3ee;
+            transform: translateX(-50%);
+        }
+
+        /* CUSTOMIZABLE ACTION BUTTONS ZONE */
+        #btn-zone {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+        }
+
+        .b {
+            position: absolute;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: clamp(7px, 1.2vw, 11px);
+            box-shadow: 0 4px 0 #000a, inset 0 3px 6px #ffffff33;
+            touch-action: none;
+            text-align: center;
+            transform: translate(-50%, -50%);
+            transition: filter .08s;
+        }
+
+        .b.on {
+            filter: brightness(1.4);
+            box-shadow: 0 1px 0 #000;
+        }
+
+        .b.editing {
+            outline: 3px dashed #facc15;
+            cursor: grab;
+            animation: pulseEdit .8s infinite alternate;
+        }
+
+        @keyframes pulseEdit {
+            from {
+                transform: translate(-50%, -50%) scale(1);
+            }
+
+            to {
+                transform: translate(-50%, -50%) scale(1.06);
+            }
+        }
+
+        /* Edit Controls Toolbar Overlay */
+        #edit-bar {
+            position: absolute;
+            top: 42px;
+            left: 10px;
+            right: 10px;
+            background: #0b1226f2;
+            border: 2px solid #facc15;
+            border-radius: 12px;
+            padding: 8px 12px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            z-index: 50;
+            font-size: 7.5px;
+        }
+
+        /* MATCHED HOST GARAGE VIEW */
+        #view-garage {
+            display: grid;
+            grid-template-columns: 1fr 1.2fr;
+            gap: 10px;
+            align-items: stretch;
+            min-height: 0;
+            overflow-y: auto;
+        }
+
+        .g-card {
+            background: #0b1026e0;
+            border: 2px solid #334155;
+            border-radius: 14px;
+            padding: 8px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            gap: 6px;
+            overflow-y: auto;
+        }
+
+        #g-canvas-wrap {
+            position: relative;
+            width: 100%;
+            height: 94px;
+            background: #060a18;
+            border: 2px solid #1e293b;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        #g-gl {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        .g-stats {
+            font-size: 7px;
+        }
+
+        .srow {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin: 3px 0;
+        }
+
+        .srow span {
+            width: 58px;
+        }
+
+        .bar {
+            flex: 1;
+            height: 8px;
+            background: #1e293b;
+            border: 1px solid #475569;
+        }
+
+        .bar i {
+            display: block;
+            height: 100%;
+            background: #22d3ee;
+        }
+
+        .swatches {
+            display: grid;
+            grid-template-columns: repeat(6, 1fr);
+            gap: 5px;
+        }
+
+        .sw {
+            height: 24px;
+            border: 2px solid #000;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+
+        .sw.on {
+            border: 2px solid #fff;
+            transform: scale(1.1);
+        }
+
+        .opt-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+            font-size: 7.5px;
+        }
+
+        .opt-box {
+            background: #111827;
+            padding: 6px;
+            border: 2px solid #334155;
+            text-align: center;
+            border-radius: 6px;
+        }
+
+        .opt-box small {
+            display: block;
+            color: #94a3b8;
+            font-size: 6.5px;
+            margin-bottom: 4px;
+        }
+
+        .opt-box button {
+            width: 100%;
+            font-size: 7px;
+        }
+
+        #btn-ready {
+            font: inherit;
+            font-size: 9px;
+            padding: 10px;
+            border: 0;
+            border-radius: 8px;
+            background: #f59e0b;
+            color: #1f1200;
+            box-shadow: 0 3px 0 #000;
+            cursor: pointer;
+        }
+
+        #btn-ready.ready {
+            background: #22c55e;
+            color: #04210f;
+        }
+
+        /* OPTS VIEW */
+        #view-opts {
+            flex-direction: column;
+            justify-content: center;
+            gap: 10px;
+            font-size: 8px;
+            padding: 8px 16px;
+            background: #0b1026d0;
+            border-radius: 14px;
+            overflow-y: auto;
+        }
+
+        .opt-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        #rot {
+            display: none;
+        }
+
+        @media (orientation: portrait) {
+            #rot {
+                display: flex;
+                position: fixed;
+                inset: 0;
+                z-index: 99;
+                background: #05070f;
+                align-items: center;
+                justify-content: center;
+                text-align: center;
+                font-size: 13px;
+                line-height: 2;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div id="rot">TURN YOUR PHONE<br>SIDEWAYS</div>
+    <div id="shell">
+        <div id="topbar">
+            <div id="badge">DISCONNECTED</div>
+            <div id="telemetry">
+                <span id="t-spd">0 KMH</span>
+                <span id="t-pos">--</span>
+                <span id="t-lap">L-/-</span>
+                <span><span id="t-nitro-bar"><i id="t-nitro-fill"></i></span></span>
+            </div>
+            <div class="top-btns">
+                <button class="pill on" id="tab-drive">DRIVE</button>
+                <button class="pill" id="tab-garage">GARAGE</button>
+                <button class="pill" id="tab-opts">OPTS</button>
+                <button class="pill" id="btn-edit-layout">EDIT BTNS</button>
+                <button class="pill" id="btn-cam">CAM</button>
+                <button class="pill" id="btn-full">FULL</button>
+            </div>
+        </div>
+
+        <div id="joinbar">
+            <span id="status">ROOM CODE:</span>
+            <input id="code" inputmode="numeric" maxlength="4" placeholder="1234">
+            <button class="pill on" id="btn-join">JOIN</button>
+        </div>
+
+        <!-- P1 LEADER HOST CONTROLS -->
+        <div id="leader-bar" class="hidden">
+            <span style="color:#facc15">★HOST</span>
+            <button class="pill" id="ld-map-prev">&lt;</button>
+            <span id="ld-map-name">FOREST</span>
+            <button class="pill" id="ld-map-next">&gt;</button>
+            <button class="pill" id="ld-lap-dec">-</button>
+            <span id="ld-laps">3L</span>
+            <button class="pill" id="ld-lap-inc">+</button>
+            <button class="pill on" id="ld-start">START / REMATCH</button>
+        </div>
+
+        <!-- EDIT BUTTONS TOOLBAR -->
+        <div id="edit-bar" class="hidden">
+            <span>DRAG BUTTONS TO REPOSITION</span>
+            <div style="display:flex;gap:6px;align-items:center">
+                <span>SIZE:</span>
+                <button class="pill" id="btn-scale-dec">-</button>
+                <span id="lbl-scale">100%</span>
+                <button class="pill" id="btn-scale-inc">+</button>
+            </div>
+            <button class="pill" id="btn-reset-layout">RESET</button>
+            <button class="pill on" id="btn-save-layout">SAVE &amp; DONE</button>
+        </div>
+
+        <!-- DRIVE CONTROLLER -->
+        <div id="view-drive" class="view">
+            <div id="steer-zone">
+                <div id="stick">
+                    <div id="knob"></div>
+                </div>
+                <div id="wheel" class="hidden">
+                    <div id="wheel-ring">
+                        <div id="wheel-spoke"></div>
+                        <div id="wheel-top"></div>
+                    </div>
+                </div>
+                <div id="tilt-box" class="hidden">
+                    <div>TILT STEERING</div>
+                    <div id="tilt-bar">
+                        <div id="tilt-dot"></div>
+                    </div>
+                    <button class="pill on" id="btn-tilt-perm">ENABLE TILT</button>
+                    <button class="pill" id="btn-tilt-cal">CALIBRATE</button>
+                </div>
+            </div>
+
+            <div id="btn-zone">
+                <div class="b" id="b-g" data-k="g" style="background:#16a34a">GAS</div>
+                <div class="b" id="b-b" data-k="b" style="background:#dc2626">BRAKE</div>
+                <div class="b" id="b-n" data-k="n" style="background:#ea580c">NITRO</div>
+                <div class="b" id="b-d" data-k="d" style="background:#9333ea">DRIFT</div>
+                <div class="b" id="b-h" data-k="h" style="background:#eab308;color:#181000">HORN</div>
+            </div>
+        </div>
+
+        <!-- MATCHED HOST GARAGE VIEW -->
+        <div id="view-garage" class="view hidden">
+            <div class="g-card">
+                <div style="display:flex;align-items:center;justify-content:space-between">
+                    <button class="pill" id="hg-prev" style="width:42px">&lt;</button>
+                    <div style="text-align:center">
+                        <div id="hg-model" style="font-size:10px;color:#facc15">HATCHBACK</div>
+                        <div id="hg-desc" style="font-size:6.5px;color:#94a3b8;margin-top:4px"></div>
+                    </div>
+                    <button class="pill" id="hg-next" style="width:42px">&gt;</button>
+                </div>
+                <div id="g-canvas-wrap">
+                    <canvas id="g-gl"></canvas>
+                </div>
+                <div id="hg-stats" class="g-stats"></div>
+            </div>
+
+            <div class="g-card">
+                <div class="swatches" id="hg-paints"></div>
+                <div class="opt-grid">
+                    <div class="opt-box"><small>STRIPE</small><button class="pill" id="hg-stripe">SINGLE</button></div>
+                    <div class="opt-box"><small>WHEELS</small><button class="pill" id="hg-wheel">SPORT</button></div>
+                    <div class="opt-box"><small>SPOILER</small><button class="pill" id="hg-spoiler">NONE</button></div>
+                    <div class="opt-box"><small>UNDERGLOW</small><button class="pill" id="hg-glow">NONE</button></div>
+                </div>
+                <button id="btn-ready">TAP WHEN READY</button>
+            </div>
+        </div>
+
+        <!-- OPTS VIEW -->
+        <div id="view-opts" class="view hidden">
+            <div class="opt-row">
+                <span>STEER MODE</span>
+                <div style="display:flex;gap:6px">
+                    <button class="pill" data-steer="stick">STICK</button>
+                    <button class="pill" data-steer="wheel">WHEEL</button>
+                    <button class="pill" data-steer="tilt">TILT</button>
+                </div>
+            </div>
+            <div class="opt-row">
+                <span>SENSITIVITY (<span id="opt-sens-v">1.0</span>)</span>
+                <input type="range" id="opt-sens" min="0.5" max="2.0" step="0.1" value="1.0" style="width:140px">
+            </div>
+            <div class="opt-row">
+                <span>CONTROLLER LAYOUT</span>
+                <button class="pill on" id="btn-open-editor">CUSTOMIZE BUTTONS</button>
+            </div>
+            <div class="opt-row">
+                <span>LEFT-HANDED MODE</span>
+                <button class="pill" id="opt-left">OFF</button>
+            </div>
+            <div class="opt-row">
+                <span>ROOM CONNECTION</span>
+                <button class="pill" id="btn-change-room">CHANGE ROOM</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="three.min.js"></script>
+    <script src="peerjs.min.js"></script>
+    <script src="config.js"></script>
+    <script src="cars.js"></script>
+    <script>
+        const $ = id => document.getElementById(id);
+        const vibe = p => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) { } };
+        const ord = r => (r === 1 ? 'ST' : r === 2 ? 'ND' : r === 3 ? 'RD' : 'TH');
+
+        let cid = localStorage.getItem('tr_cid');
+        if (!cid) {
+            cid = Math.random().toString(36).slice(2) + Date.now().toString(36);
+            localStorage.setItem('tr_cid', cid);
+        }
+
+        const prefs = Object.assign({
+            steerMode: 'stick',
+            sens: 1.0,
+            lefty: false
+        }, JSON.parse(localStorage.getItem('tr_ctrl_prefs') || '{}'));
+        const savePrefs = () => localStorage.setItem('tr_ctrl_prefs', JSON.stringify(prefs));
+
+        let carCfg = TURBO_CARS.sanitizeConfig(JSON.parse(localStorage.getItem('tr_car_cfg') || 'null'), 0);
+        let isReady = false;
+        const saveCarCfg = () => localStorage.setItem('tr_car_cfg', JSON.stringify(carCfg));
+
+        // Customizable Button Layout Engine
+        const DEFAULT_LAYOUT = {
+            scale: 1.0,
+            buttons: {
+                g: { x: 78, y: 74, size: 74 },
+                b: { x: 28, y: 74, size: 66 },
+                n: { x: 76, y: 26, size: 60 },
+                d: { x: 30, y: 26, size: 56 },
+                h: { x: 53, y: 46, size: 46 }
+            }
+        };
+
+        let btnLayout = Object.assign({}, DEFAULT_LAYOUT, JSON.parse(localStorage.getItem('tr_btn_layout') || '{}'));
+        if (!btnLayout.buttons || !btnLayout.buttons.g) btnLayout = JSON.parse(JSON.stringify(DEFAULT_LAYOUT));
+
+        function saveButtonLayout() {
+            localStorage.setItem('tr_btn_layout', JSON.stringify(btnLayout));
+        }
+
+        function applyButtonLayout() {
+            const sc = btnLayout.scale || 1.0;
+            $('lbl-scale').textContent = Math.round(sc * 100) + '%';
+            for (const [k, pos] of Object.entries(btnLayout.buttons)) {
+                const el = $('b-' + k);
+                if (!el) continue;
+                el.style.left = pos.x + '%';
+                el.style.top = pos.y + '%';
+                const s = Math.round(pos.size * sc);
+                el.style.width = s + 'px';
+                el.style.height = s + 'px';
+            }
+        }
+
+        let isEditingLayout = false;
+        function toggleEditLayout(forceState) {
+            isEditingLayout = typeof forceState === 'boolean' ? forceState : !isEditingLayout;
+            $('edit-bar').classList.toggle('hidden', !isEditingLayout);
+            $('btn-edit-layout').classList.toggle('on', isEditingLayout);
+            document.querySelectorAll('.b').forEach(b => b.classList.toggle('editing', isEditingLayout));
+            if (isEditingLayout) showTab('drive');
+        }
+
+        $('btn-edit-layout').onclick = () => toggleEditLayout();
+        $('btn-open-editor').onclick = () => toggleEditLayout(true);
+        $('btn-save-layout').onclick = () => { saveButtonLayout(); toggleEditLayout(false); };
+        $('btn-reset-layout').onclick = () => {
+            btnLayout = JSON.parse(JSON.stringify(DEFAULT_LAYOUT));
+            saveButtonLayout();
+            applyButtonLayout();
+        };
+        $('btn-scale-inc').onclick = () => {
+            btnLayout.scale = Math.min(1.5, Math.round(((btnLayout.scale || 1.0) + 0.1) * 10) / 10);
+            applyButtonLayout();
+        };
+        $('btn-scale-dec').onclick = () => {
+            btnLayout.scale = Math.max(0.7, Math.round(((btnLayout.scale || 1.0) - 0.1) * 10) / 10);
+            applyButtonLayout();
+        };
+
+        // Drag to reposition buttons in edit mode
+        let dragBtn = null;
+        document.querySelectorAll('.b').forEach(b => {
+            b.addEventListener('pointerdown', e => {
+                if (!isEditingLayout) return;
+                dragBtn = {
+                    key: b.dataset.k,
+                    el: b,
+                    pointerId: e.pointerId
+                };
+                b.setPointerCapture(e.pointerId);
+                e.stopPropagation();
+            });
+
+            b.addEventListener('pointermove', e => {
+                if (!isEditingLayout || !dragBtn || dragBtn.pointerId !== e.pointerId) return;
+                const zone = $('btn-zone').getBoundingClientRect();
+                const xPct = Math.max(10, Math.min(90, ((e.clientX - zone.left) / zone.width) * 100));
+                const yPct = Math.max(10, Math.min(90, ((e.clientY - zone.top) / zone.height) * 100));
+                btnLayout.buttons[dragBtn.key].x = Math.round(xPct);
+                btnLayout.buttons[dragBtn.key].y = Math.round(yPct);
+                dragBtn.el.style.left = xPct + '%';
+                dragBtn.el.style.top = yPct + '%';
+            });
+
+            const stopDrag = e => {
+                if (dragBtn && dragBtn.pointerId === e.pointerId) {
+                    saveButtonLayout();
+                    dragBtn = null;
+                }
+            };
+            b.addEventListener('pointerup', stopDrag);
+            b.addEventListener('pointercancel', stopDrag);
+        });
+
+        // Three.js 3D Showcase in Garage
+        let gScene, gCam, gRenderer, gCarMesh;
+        function initGarage3D() {
+            const canvas = $('g-gl');
+            gRenderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+            gRenderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+            gScene = new THREE.Scene();
+            gScene.add(new THREE.HemisphereLight(0xffffff, 0x1e293b, 1.8));
+            const sun = new THREE.DirectionalLight(0xfff7ed, 1.6);
+            sun.position.set(10, 15, 12);
+            gScene.add(sun);
+
+            const floor = new THREE.Mesh(
+                new THREE.CylinderGeometry(5.2, 5.5, 0.4, 24),
+                new THREE.MeshLambertMaterial({ color: 0x1e293b, flatShading: true })
+            );
+            floor.position.y = -0.2;
+            gScene.add(floor);
+
+            gCam = new THREE.PerspectiveCamera(44, canvas.clientWidth / canvas.clientHeight, 0.5, 50);
+            gCam.position.set(7.5, 3.4, 7.5);
+            gCam.lookAt(0, 0.7, 0);
+
+            updateGarage3DCar();
+            resizeGarage3D();
+
+            (function anim() {
+                requestAnimationFrame(anim);
+                if (gCarMesh && !$('view-garage').classList.contains('hidden')) {
+                    gCarMesh.g.rotation.y += 0.015;
+                    gRenderer.render(gScene, gCam);
+                }
+            })();
+        }
+
+        function resizeGarage3D() {
+            if (!gRenderer || !gCam) return;
+            const w = $('g-canvas-wrap').clientWidth;
+            const h = $('g-canvas-wrap').clientHeight;
+            gRenderer.setSize(w, h, false);
+            gCam.aspect = w / h;
+            gCam.updateProjectionMatrix();
+        }
+        window.addEventListener('resize', resizeGarage3D);
+
+        function updateGarage3DCar() {
+            if (!gScene) return;
+            if (gCarMesh) {
+                gScene.remove(gCarMesh.g);
+            }
+            gCarMesh = TURBO_CARS.buildCarMesh(THREE, carCfg, '#22d3ee', false);
+            gScene.add(gCarMesh.g);
+        }
+
+        // Screen wake lock
+        let wakeLock = null;
+        async function requestWake() {
+            try {
+                if ('wakeLock' in navigator && !wakeLock) {
+                    wakeLock = await navigator.wakeLock.request('screen');
+                    wakeLock.onrelease = () => { wakeLock = null; };
+                }
+            } catch (e) { }
+        }
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') requestWake();
+        });
+
+        // Network connection
+        let peer, conn, joinedRoom = '', wasOpen = false, retryTimer = null, retries = 0, didFirstAutoTab = false;
+        let isLeader = false, curMap = 'forest', curLaps = 3, hostState = 'lobby';
+        const MAP_IDS = ['forest', 'speedway', 'mumbai', 'dubai', 'desert', 'manali', 'monaco'];
+        const MAP_NAMES = {
+            forest: 'FOREST', speedway: 'SPEEDWAY', mumbai: 'MUMBAI',
+            dubai: 'DUBAI', desert: 'DESERT', manali: 'MANALI', monaco: 'HARBOR'
+        };
+
+        const tx = d => conn && conn.open && conn.send(d);
+
+        function syncLeaderBar() {
+            const show = isLeader && hostState !== 'count' && hostState !== 'race';
+            $('leader-bar').classList.toggle('hidden', !show);
+        }
+
+        function connect(r, isRetry = false) {
+            clearTimeout(retryTimer);
+            if (!isRetry) { retries = 0; wasOpen = false; didFirstAutoTab = false; }
+            joinedRoom = r;
+            if (peer) try { peer.destroy(); } catch (e) { }
+            $('badge').textContent = isRetry ? 'RETRYING...' : 'CONNECTING...';
+            peer = new Peer(window.PEER_OPTS || {});
+            peer.on('open', () => {
+                conn = peer.connect('turborace-' + r, { metadata: { cid } });
+                conn.on('open', () => {
+                    wasOpen = true;
+                    retries = 0;
+                    requestWake();
+                    tx({ cfg: carCfg, ready: isReady });
+                });
+                conn.on('data', d => {
+                    if (d.full) {
+                        wasOpen = false;
+                        $('badge').textContent = 'GAME FULL';
+                        $('joinbar').classList.remove('hidden');
+                        return;
+                    }
+                    if (typeof d.p === 'number') {
+                        $('badge').textContent = `P${d.p + 1}${d.leader ? ' ★HOST' : ''}`;
+                        $('shell').style.setProperty('--c', d.color);
+                        $('joinbar').classList.add('hidden');
+                        isLeader = !!d.leader;
+                        if (d.map) { curMap = d.map; $('ld-map-name').textContent = MAP_NAMES[curMap] || curMap.toUpperCase(); }
+                        if (d.laps) { curLaps = d.laps; $('ld-laps').textContent = curLaps + 'L'; }
+                        if (d.state) hostState = d.state;
+                        syncLeaderBar();
+
+                        if (hostState === 'count' || hostState === 'race') {
+                            showTab('drive');
+                        } else if (!didFirstAutoTab && (hostState === 'home' || hostState === 'lobby' || hostState === 'maps')) {
+                            didFirstAutoTab = true;
+                            showTab('garage');
+                        }
+                    }
+                    if (d.fx === 'crash') vibe([40, 20, 40]);
+                    if (d.fx === 'finish') vibe([60, 40, 100]);
+                    if (d.tel) {
+                        $('t-spd').textContent = d.tel.spd + ' KMH';
+                        $('t-pos').textContent = d.tel.rank + ord(d.tel.rank) + '/' + d.tel.total;
+                        $('t-lap').textContent = 'L' + d.tel.lap + '/' + d.tel.laps;
+                        $('t-nitro-fill').style.width = d.tel.nitro + '%';
+                        if (d.tel.state) {
+                            hostState = d.tel.state;
+                            syncLeaderBar();
+                            if (hostState === 'race' || hostState === 'count') showTab('drive');
+                        }
+                    }
+                });
+                conn.on('close', () => {
+                    if (wasOpen && retries < 7) {
+                        retries++;
+                        $('badge').textContent = 'RECONNECT...';
+                        retryTimer = setTimeout(() => connect(joinedRoom, true), 2000);
+                    } else {
+                        $('badge').textContent = 'DISCONNECTED';
+                        $('joinbar').classList.remove('hidden');
+                    }
+                });
+            });
+            peer.on('error', e => {
+                if (wasOpen && retries < 7) {
+                    retries++;
+                    retryTimer = setTimeout(() => connect(joinedRoom, true), 2000);
+                } else {
+                    $('badge').textContent = e.type === 'peer-unavailable' ? 'NO ROOM' : 'ERR: ' + e.type;
+                    $('joinbar').classList.remove('hidden');
+                }
+            });
+        }
+
+        $('btn-join').onclick = () => {
+            const r = $('code').value.trim();
+            if (!/^\d{4}$/.test(r)) { $('badge').textContent = '4-DIGIT CODE'; return; }
+            connect(r, false);
+        };
+        $('btn-change-room').onclick = () => {
+            $('joinbar').classList.remove('hidden');
+            showTab('drive');
+        };
+        $('btn-full').onclick = async () => {
+            try {
+                await document.documentElement.requestFullscreen();
+                await screen.orientation.lock('landscape');
+            } catch (e) { }
+        };
+        $('btn-cam').onclick = () => tx({ cam: 1 });
+
+        // Leader Controls
+        $('ld-start').onclick = () => tx({ start: 1, rematch: 1 });
+        $('ld-map-prev').onclick = () => {
+            const idx = (MAP_IDS.indexOf(curMap) + MAP_IDS.length - 1) % MAP_IDS.length;
+            tx({ map: MAP_IDS[idx] });
+        };
+        $('ld-map-next').onclick = () => {
+            const idx = (MAP_IDS.indexOf(curMap) + 1) % MAP_IDS.length;
+            tx({ map: MAP_IDS[idx] });
+        };
+        $('ld-lap-dec').onclick = () => tx({ laps: Math.max(1, curLaps - 1) });
+        $('ld-lap-inc').onclick = () => tx({ laps: Math.min(10, curLaps + 1) });
+
+        // Tabs
+        function showTab(tab) {
+            $('view-drive').classList.toggle('hidden', tab !== 'drive');
+            $('view-garage').classList.toggle('hidden', tab !== 'garage');
+            $('view-opts').classList.toggle('hidden', tab !== 'opts');
+            $('tab-drive').classList.toggle('on', tab === 'drive');
+            $('tab-garage').classList.toggle('on', tab === 'garage');
+            $('tab-opts').classList.toggle('on', tab === 'opts');
+            if (tab === 'garage') {
+                resizeGarage3D();
+            }
+        }
+        $('tab-drive').onclick = () => showTab('drive');
+        $('tab-garage').onclick = () => showTab('garage');
+        $('tab-opts').onclick = () => showTab('opts');
+
+        // Input Dispatching
+        const held = {};
+        let steer = 0, lastSent = 0, pendTimer = null;
+
+        function buildPayload() {
+            const k = Object.values(held);
+            const s = Math.max(-1, Math.min(1, Math.round(steer * prefs.sens * 100) / 100));
+            return {
+                s,
+                g: k.includes('g') || k.includes('n'),
+                b: k.includes('b'),
+                n: k.includes('n'),
+                d: k.includes('d')
+            };
+        }
+
+        function sendNow() {
+            clearTimeout(pendTimer);
+            pendTimer = null;
+            lastSent = performance.now();
+            tx(buildPayload());
+        }
+
+        function scheduleSend() {
+            const k = Object.values(held);
+            document.querySelectorAll('.b').forEach(b => b.classList.toggle('on', k.includes(b.dataset.k)));
+            const now = performance.now();
+            const elapsed = now - lastSent;
+            if (elapsed >= 30) sendNow();
+            else if (!pendTimer) pendTimer = setTimeout(sendNow, 30 - elapsed);
+        }
+
+        setInterval(() => { if (conn && conn.open) tx(buildPayload()); }, 200);
+
+        document.querySelectorAll('.b').forEach(b => {
+            b.addEventListener('pointerdown', e => {
+                if (isEditingLayout) return;
+                requestWake();
+                const key = b.dataset.k;
+                if (key === 'h') {
+                    vibe(15);
+                    tx({ horn: 1 });
+                    b.classList.add('on');
+                    setTimeout(() => b.classList.remove('on'), 180);
+                } else {
+                    if (key === 'n') vibe(25);
+                    held[e.pointerId] = key;
+                    b.setPointerCapture(e.pointerId);
+                    scheduleSend();
+                }
+            });
+
+            const onRelease = e => {
+                if (isEditingLayout) return;
+                delete held[e.pointerId];
+                scheduleSend();
+            };
+            b.addEventListener('pointerup', onRelease);
+            b.addEventListener('pointercancel', onRelease);
+            b.addEventListener('lostpointercapture', onRelease);
+        });
+
+        // Steering: Analog Stick
+        const S = $('stick'), kn = $('knob');
+        let stickId = null;
+        function moveStick(e) {
+            const r = S.getBoundingClientRect(), m = r.width * 0.3;
+            const x = Math.max(-m, Math.min(m, e.clientX - r.left - r.width / 2));
+            kn.style.transform = `translateX(${(x / (r.width * 0.44)) * 100}%)`;
+            const norm = x / m;
+            steer = Math.abs(norm) < 0.08 ? 0 : norm;
+            scheduleSend();
+        }
+        S.onpointerdown = e => { if (stickId !== null) return; stickId = e.pointerId; S.setPointerCapture(stickId); moveStick(e); };
+        S.onpointermove = e => { if (e.pointerId === stickId) moveStick(e); };
+        S.onpointerup = S.onpointercancel = S.onlostpointercapture = e => {
+            if (e.pointerId !== stickId) return;
+            stickId = null; steer = 0; kn.style.transform = ''; scheduleSend();
+        };
+
+        // Steering: Wheel
+        const W = $('wheel'), wring = $('wheel-ring');
+        let wheelId = null, wheelStartAngle = 0, wheelAngle = 0;
+        function getPointerAngle(e) {
+            const r = W.getBoundingClientRect();
+            return Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2));
+        }
+        W.onpointerdown = e => {
+            if (wheelId !== null) return;
+            wheelId = e.pointerId;
+            W.setPointerCapture(wheelId);
+            wheelStartAngle = getPointerAngle(e) - wheelAngle;
+        };
+        W.onpointermove = e => {
+            if (e.pointerId !== wheelId) return;
+            let a = getPointerAngle(e) - wheelStartAngle;
+            while (a > Math.PI) a -= Math.PI * 2;
+            while (a < -Math.PI) a += Math.PI * 2;
+            wheelAngle = Math.max(-2.1, Math.min(2.1, a));
+            wring.style.transform = `rotate(${wheelAngle}rad)`;
+            steer = wheelAngle / 2.1;
+            scheduleSend();
+        };
+        W.onpointerup = W.onpointercancel = W.onlostpointercapture = e => {
+            if (e.pointerId !== wheelId) return;
+            wheelId = null; wheelAngle = 0; wring.style.transform = ''; steer = 0; scheduleSend();
+        };
+
+        // Steering: Tilt
+        let tiltZero = 0, rawTilt = 0, tiltActive = false;
+        function onOrient(e) {
+            if (!tiltActive || prefs.steerMode !== 'tilt') return;
+            const ang = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+            rawTilt = (ang === 270 || ang === -90) ? -(e.beta || 0) : (e.beta || 0);
+            let diff = rawTilt - tiltZero;
+            while (diff > 180) diff -= 360;
+            while (diff < -180) diff += 360;
+            const norm = Math.max(-1, Math.min(1, diff / 32));
+            steer = Math.abs(norm) < 0.07 ? 0 : norm;
+            $('tilt-dot').style.left = (50 + steer * 45) + '%';
+            scheduleSend();
+        }
+        $('btn-tilt-perm').onclick = async () => {
+            try {
+                if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+                    const res = await DeviceOrientationEvent.requestPermission();
+                    if (res !== 'granted') return;
+                }
+                window.addEventListener('deviceorientation', onOrient);
+                tiltActive = true;
+                tiltZero = rawTilt;
+                $('btn-tilt-perm').textContent = 'TILT ACTIVE';
+            } catch (e) { }
+        };
+        $('btn-tilt-cal').onclick = () => { tiltZero = rawTilt; steer = 0; $('tilt-dot').style.left = '50%'; scheduleSend(); };
+
+        // Options Sync
+        function applyPrefs() {
+            $('stick').classList.toggle('hidden', prefs.steerMode !== 'stick');
+            $('wheel').classList.toggle('hidden', prefs.steerMode !== 'wheel');
+            $('tilt-box').classList.toggle('hidden', prefs.steerMode !== 'tilt');
+            if (prefs.steerMode === 'tilt' && !tiltActive && typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission !== 'function') {
+                window.addEventListener('deviceorientation', onOrient);
+                tiltActive = true;
+            }
+            document.querySelectorAll('[data-steer]').forEach(b => b.classList.toggle('on', b.dataset.steer === prefs.steerMode));
+            $('opt-sens').value = prefs.sens;
+            $('opt-sens-v').textContent = prefs.sens.toFixed(1);
+            $('opt-left').textContent = prefs.lefty ? 'ON' : 'OFF';
+            $('opt-left').classList.toggle('on', prefs.lefty);
+            $('view-drive').classList.toggle('lefty', prefs.lefty);
+        }
+        document.querySelectorAll('[data-steer]').forEach(b => {
+            b.onclick = () => { prefs.steerMode = b.dataset.steer; steer = 0; savePrefs(); applyPrefs(); scheduleSend(); };
+        });
+        $('opt-sens').oninput = e => { prefs.sens = parseFloat(e.target.value); savePrefs(); applyPrefs(); };
+        $('opt-left').onclick = () => { prefs.lefty = !prefs.lefty; savePrefs(); applyPrefs(); };
+
+        // Host-Matching Garage UI
+        function renderGarage() {
+            const m = TURBO_CARS.getModel(carCfg.model);
+            $('hg-model').textContent = m.name;
+            $('hg-desc').textContent = m.desc;
+            $('hg-stats').innerHTML = [
+                ['SPEED', m.stats.speed], ['ACCEL', m.stats.accel], ['HANDLING', m.stats.handling],
+                ['NITRO', m.stats.nitro], ['OFF-ROAD', m.stats.offroad]
+            ].map(([l, v]) => `<div class="srow"><span>${l}</span><div class="bar"><i style="width:${v * 10}%"></i></div></div>`).join('');
+
+            $('hg-paints').innerHTML = TURBO_CARS.PAINTS.map(c =>
+                `<div class="sw ${carCfg.paint === c ? 'on' : ''}" data-c="${c}" style="background:${c}"></div>`
+            ).join('');
+            $('hg-paints').querySelectorAll('.sw').forEach(el => {
+                el.onclick = () => { carCfg.paint = el.dataset.c; syncGarage(); };
+            });
+
+            $('hg-stripe').textContent = carCfg.stripe.toUpperCase();
+            $('hg-wheel').textContent = carCfg.wheel.toUpperCase();
+            $('hg-spoiler').textContent = carCfg.spoiler.toUpperCase();
+            $('hg-glow').textContent = carCfg.glow === 'none' ? 'NONE' : 'ON';
+            $('hg-glow').style.color = carCfg.glow === 'none' ? '#fff' : carCfg.glow;
+
+            $('btn-ready').classList.toggle('ready', isReady);
+            $('btn-ready').textContent = isReady ? 'READY! (TAP TO EDIT)' : 'TAP WHEN READY';
+
+            updateGarage3DCar();
+        }
+
+        function syncGarage() {
+            saveCarCfg();
+            renderGarage();
+            tx({ cfg: carCfg, ready: isReady });
+        }
+
+        const cycleModel = dir => {
+            const idx = (TURBO_CARS.MODELS.findIndex(m => m.id === carCfg.model) + dir + TURBO_CARS.MODELS.length) % TURBO_CARS.MODELS.length;
+            carCfg.model = TURBO_CARS.MODELS[idx].id;
+            syncGarage();
+        };
+        $('hg-prev').onclick = () => cycleModel(-1);
+        $('hg-next').onclick = () => cycleModel(1);
+
+        const cycleOpt = (list, key) => {
+            carCfg[key] = list[(list.indexOf(carCfg[key]) + 1) % list.length];
+            syncGarage();
+        };
+        $('hg-stripe').onclick = () => cycleOpt(TURBO_CARS.STRIPES, 'stripe');
+        $('hg-wheel').onclick = () => cycleOpt(TURBO_CARS.WHEELS, 'wheel');
+        $('hg-spoiler').onclick = () => cycleOpt(TURBO_CARS.SPOILERS, 'spoiler');
+        $('hg-glow').onclick = () => cycleOpt(TURBO_CARS.GLOWS, 'glow');
+        $('btn-ready').onclick = () => { isReady = !isReady; vibe(20); syncGarage(); };
+
+        document.oncontextmenu = e => e.preventDefault();
+        applyPrefs();
+        applyButtonLayout();
+        initGarage3D();
+        renderGarage();
+
+        const q = new URLSearchParams(location.search).get('room');
+        if (q) { $('code').value = q; connect(q, false); }
+    </script>
+</body>
+
+</html>
