@@ -1,0 +1,708 @@
+<!doctype html>
+<html>
+
+<head>
+  <meta charset="utf-8">
+  <title>Turbo Race</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: #050816;
+      color: #fff;
+      font-family: "Press Start 2P", monospace;
+      overflow: hidden;
+    }
+
+    #gl,
+    #hud {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    #gl {
+      z-index: 0;
+      image-rendering: pixelated;
+    }
+
+    #hud {
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    /* Subtle arcade scanline polish */
+    #scanlines {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 5;
+      background: repeating-linear-gradient(to bottom,
+          transparent 0px,
+          transparent 3px,
+          rgba(0, 0, 0, 0.07) 3px,
+          rgba(0, 0, 0, 0.07) 4px);
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      pointer-events: none;
+    }
+
+    .card {
+      pointer-events: auto;
+      background: #0b1026ee;
+      border: 4px solid #22d3ee;
+      box-shadow: 10px 10px 0 #000;
+      padding: clamp(14px, 2vw, 24px);
+      max-height: 91vh;
+      overflow-y: auto;
+      animation: popIn .22s ease-out;
+    }
+
+    @keyframes popIn {
+      from {
+        transform: scale(.94);
+        opacity: 0;
+      }
+
+      to {
+        transform: scale(1);
+        opacity: 1;
+      }
+    }
+
+    h1 {
+      font-size: clamp(26px, 4vw, 48px);
+      line-height: 1.25;
+      margin: 0 0 12px;
+      color: #facc15;
+      text-shadow: 4px 4px 0 #e11d48;
+      text-align: center;
+    }
+
+    h2 {
+      font-size: clamp(13px, 1.55vw, 20px);
+      color: #22d3ee;
+      margin: 0 0 12px;
+      text-align: center;
+    }
+
+    .btn {
+      background: #22c55e;
+      color: #04210f;
+      border: 0;
+      padding: 12px 14px;
+      width: 100%;
+      font: inherit;
+      font-size: clamp(9px, 1.0vw, 12px);
+      cursor: pointer;
+      box-shadow: 4px 4px 0 #000;
+      transition: transform .08s, filter .12s;
+    }
+
+    .btn:hover {
+      filter: brightness(1.08);
+    }
+
+    .btn:active {
+      transform: translate(2px, 2px);
+      box-shadow: 2px 2px 0 #000;
+    }
+
+    .btn.sec {
+      background: #334155;
+      color: #fff;
+    }
+
+    .btn.warn {
+      background: #f59e0b;
+      color: #1c1000;
+    }
+
+    .btn.cyan {
+      background: #06b6d4;
+      color: #041d24;
+    }
+
+    .btn.active {
+      outline: 3px solid #facc15;
+      filter: brightness(1.2);
+    }
+
+    .row {
+      display: flex;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    /* Top utility bar centered so it never covers minimaps or rank HUD */
+    #top-bar {
+      position: fixed;
+      top: 8px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 25;
+      display: flex;
+      gap: 8px;
+    }
+
+    .mini-btn {
+      background: #0b1026e0;
+      color: #fff;
+      border: 2px solid #22d3ee;
+      padding: 7px 10px;
+      font: inherit;
+      font-size: 8px;
+      cursor: pointer;
+      box-shadow: 3px 3px 0 #000;
+    }
+
+    /* Non-blocking toast */
+    #toast {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 30;
+      background: #1e293b;
+      border: 3px solid #facc15;
+      color: #facc15;
+      padding: 10px 16px;
+      font-size: 9px;
+      box-shadow: 5px 5px 0 #000;
+    }
+
+    /* Home: anchored at bottom so 3D showcase car is unobstructed in center */
+    #scr-home {
+      align-items: flex-end;
+      padding-bottom: clamp(18px, 5vh, 48px);
+    }
+
+    #scr-home .card {
+      width: min(490px, 92vw);
+      text-align: center;
+    }
+
+    .sub {
+      font-size: 8px;
+      line-height: 1.9;
+      color: #9fb0e0;
+      margin-bottom: 14px;
+    }
+
+    /* Lobby */
+    #scr-lobby {
+      justify-content: flex-start;
+      padding-left: clamp(14px, 3vw, 40px);
+    }
+
+    #scr-lobby .card {
+      width: min(420px, 94vw);
+    }
+
+    .lob-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    .lob-head h2 {
+      margin: 0;
+    }
+
+    #ready-count {
+      font-size: 8px;
+      color: #4ade80;
+    }
+
+    #qr-wrap {
+      display: flex;
+      gap: 14px;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 10px;
+    }
+
+    #qr {
+      background: #fff;
+      padding: 6px;
+      width: 122px;
+      flex-shrink: 0;
+      border-radius: 4px;
+    }
+
+    #qr svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    #code {
+      font-size: 26px;
+      letter-spacing: 5px;
+      color: #facc15;
+      margin-bottom: 8px;
+    }
+
+    #link {
+      color: #7dd3fc;
+      font-size: 8px;
+      word-break: break-all;
+    }
+
+    #leader-note {
+      font-size: 8px;
+      color: #facc15;
+      line-height: 1.7;
+      margin: 6px 0;
+      text-align: center;
+    }
+
+    #players {
+      text-align: left;
+      margin: 8px 0;
+      font-size: 8px;
+      line-height: 1.8;
+    }
+
+    .prow {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 0;
+      border-bottom: 1px solid #1e293b;
+    }
+
+    .sw {
+      width: 12px;
+      height: 12px;
+      border: 2px solid #fff;
+      flex-shrink: 0;
+    }
+
+    .crown {
+      color: #facc15;
+      font-size: 8px;
+    }
+
+    .mdl {
+      color: #94a3b8;
+      margin-left: auto;
+    }
+
+    .ok {
+      color: #4ade80;
+    }
+
+    .warn {
+      color: #fb923c;
+    }
+
+    .muted {
+      color: #475569;
+    }
+
+    .kick {
+      background: #334155;
+      color: #cbd5e1;
+      border: 0;
+      font: inherit;
+      font-size: 9px;
+      padding: 2px 6px;
+      cursor: pointer;
+      margin-left: 4px;
+    }
+
+    .kick:hover {
+      background: #ef4444;
+      color: #fff;
+    }
+
+    /* Host Garage */
+    #scr-garage {
+      justify-content: flex-end;
+      padding-right: clamp(14px, 3vw, 40px);
+    }
+
+    #scr-garage .card {
+      width: min(415px, 94vw);
+    }
+
+    #hg-paints {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 6px;
+      margin: 10px 0;
+    }
+
+    .swatch {
+      height: 26px;
+      border: 2px solid #000;
+      cursor: pointer;
+    }
+
+    .swatch.on {
+      border: 3px solid #fff;
+      transform: scale(1.08);
+    }
+
+    .srow {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 8px;
+      margin: 6px 0;
+    }
+
+    .srow span {
+      width: 82px;
+    }
+
+    .bar {
+      flex: 1;
+      height: 10px;
+      background: #1e293b;
+      border: 1px solid #475569;
+    }
+
+    .bar i {
+      display: block;
+      height: 100%;
+      background: #22d3ee;
+    }
+
+    .opt-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin: 10px 0;
+      font-size: 8px;
+    }
+
+    .opt-box {
+      background: #111827;
+      padding: 8px;
+      border: 2px solid #334155;
+      text-align: center;
+    }
+
+    .opt-box small {
+      display: block;
+      color: #94a3b8;
+      font-size: 7px;
+      margin-bottom: 6px;
+    }
+
+    /* Map Select */
+    #scr-maps .card {
+      width: min(860px, 95vw);
+    }
+
+    #map-summary {
+      text-align: center;
+      font-size: 9px;
+      color: #facc15;
+      margin-bottom: 8px;
+    }
+
+    #map-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 10px;
+      margin: 10px 0;
+    }
+
+    .mcard {
+      background: #111827;
+      border: 3px solid #334155;
+      padding: 9px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color .15s, transform .1s;
+    }
+
+    .mcard:hover {
+      border-color: #64748b;
+    }
+
+    .mcard.active {
+      border-color: #22d3ee;
+      background: #0f2942;
+      box-shadow: 0 0 14px #22d3ee55;
+    }
+
+    .mprev {
+      display: block;
+      margin: 0 auto;
+      width: 140px;
+      height: 82px;
+      background: #070b1a;
+      border: 2px solid #1e293b;
+      border-radius: 6px;
+    }
+
+    .mname {
+      font-size: 8.5px;
+      margin: 7px 0 4px;
+      line-height: 1.4;
+    }
+
+    .mdesc {
+      font-size: 6.5px;
+      color: #94a3b8;
+      line-height: 1.5;
+      margin-bottom: 6px;
+      min-height: 20px;
+    }
+
+    .diff {
+      font-size: 7px;
+      padding: 3px 6px;
+      display: inline-block;
+    }
+
+    .diff.easy {
+      background: #16a34a;
+      color: #fff;
+    }
+
+    .diff.medium {
+      background: #d97706;
+      color: #fff;
+    }
+
+    .diff.hard {
+      background: #dc2626;
+      color: #fff;
+    }
+
+    .laps-bar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      font-size: 10px;
+      margin: 8px 0;
+    }
+
+    .laps-bar button {
+      width: 42px;
+      padding: 8px;
+    }
+
+    /* Pause & Results */
+    #scr-pause .card {
+      width: min(460px, 92vw);
+    }
+
+    #scr-results {
+      justify-content: flex-end;
+      padding-right: clamp(14px, 3vw, 40px);
+    }
+
+    #scr-results .card {
+      width: min(510px, 94vw);
+    }
+
+    .rrow {
+      display: grid;
+      grid-template-columns: 44px 44px 1fr 78px 66px;
+      gap: 6px;
+      font-size: 8px;
+      padding: 7px 4px;
+      border-bottom: 1px solid #1e293b;
+      align-items: center;
+    }
+
+    .rrow.rhead {
+      color: #7dd3fc;
+      border-bottom: 2px solid #334155;
+      font-size: 7px;
+    }
+
+    .rrow.top {
+      color: #facc15;
+    }
+
+    .q-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      margin: 8px 0 14px;
+    }
+
+    input[type=range] {
+      width: 100%;
+      accent-color: #22d3ee;
+    }
+
+    @media (max-width: 780px) {
+
+      #scr-lobby,
+      #scr-garage,
+      #scr-results {
+        justify-content: center;
+        padding: 12px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <canvas id="gl"></canvas>
+  <canvas id="hud"></canvas>
+  <div id="scanlines"></div>
+
+  <div id="top-bar" class="hidden">
+    <button class="mini-btn" id="btn-mute">SOUND: ON</button>
+    <button class="mini-btn" id="btn-pause">PAUSE / SET</button>
+  </div>
+
+  <div id="toast" class="hidden"></div>
+
+  <!-- HOME -->
+  <div id="scr-home" class="overlay">
+    <div class="card">
+      <h1>TURBO RACE</h1>
+      <div class="sub">8-PLAYER PHONE + KEYBOARD ARCADE RACING</div>
+      <button class="btn" id="btn-enter-lobby">PLAY / CREATE LOBBY</button>
+      <div class="row">
+        <button class="btn cyan" id="btn-solo">SOLO KEYBOARD</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- LOBBY -->
+  <div id="scr-lobby" class="overlay hidden">
+    <div class="card">
+      <div class="lob-head">
+        <h2>RACE LOBBY</h2>
+        <span id="ready-count">0/8 JOINED</span>
+      </div>
+      <div id="qr-wrap">
+        <div id="qr"></div>
+        <div>
+          <div id="code">....</div>
+          <a id="link" target="_blank">OPEN REMOTE</a>
+        </div>
+      </div>
+      <div id="leader-note">Connecting...</div>
+      <div id="players"></div>
+      <div class="row">
+        <button class="btn sec" id="btn-host-garage">GARAGE (KB)</button>
+        <button class="btn" id="btn-to-maps">SELECT CIRCUIT</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- HOST GARAGE -->
+  <div id="scr-garage" class="overlay hidden">
+    <div class="card">
+      <h2>HOST GARAGE</h2>
+      <div class="row" style="align-items:center;margin-top:0">
+        <button class="btn sec" id="hg-prev" style="width:52px">&lt;</button>
+        <div style="flex:1;text-align:center">
+          <div id="hg-model" style="font-size:12px;color:#facc15">HATCHBACK</div>
+          <div id="hg-desc" style="font-size:7px;color:#94a3b8;margin-top:6px"></div>
+        </div>
+        <button class="btn sec" id="hg-next" style="width:52px">&gt;</button>
+      </div>
+      <div id="hg-stats" style="margin:12px 0"></div>
+      <div id="hg-paints"></div>
+      <div class="opt-grid">
+        <div class="opt-box"><small>STRIPE</small><button class="btn sec" id="hg-stripe">SINGLE</button></div>
+        <div class="opt-box"><small>WHEELS</small><button class="btn sec" id="hg-wheel">SPORT</button></div>
+        <div class="opt-box"><small>SPOILER</small><button class="btn sec" id="hg-spoiler">NONE</button></div>
+        <div class="opt-box"><small>UNDERGLOW</small><button class="btn sec" id="hg-glow">NONE</button></div>
+      </div>
+      <button class="btn" id="btn-garage-back">SAVE &amp; BACK</button>
+    </div>
+  </div>
+
+  <!-- MAP SELECT -->
+  <div id="scr-maps" class="overlay hidden">
+    <div class="card">
+      <h2>SELECT CIRCUIT</h2>
+      <div id="map-summary">FOREST • EASY • 3 LAPS</div>
+      <div id="map-grid"></div>
+      <div class="laps-bar">
+        <span>LAPS:</span>
+        <button class="btn sec" id="btn-laps-dec">-</button>
+        <span id="laps-val" style="color:#facc15;min-width:28px;text-align:center">3</span>
+        <button class="btn sec" id="btn-laps-inc">+</button>
+      </div>
+      <div class="row">
+        <button class="btn sec" id="btn-maps-back">BACK</button>
+        <button class="btn" id="btn-start-race">START RACE</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PAUSE / SETTINGS -->
+  <div id="scr-pause" class="overlay hidden">
+    <div class="card">
+      <h2>PAUSED / SETTINGS</h2>
+      <div style="font-size:8px;margin-bottom:6px">GRAPHICS QUALITY</div>
+      <div class="q-grid">
+        <button class="btn sec" data-qual="pixel">PIXEL</button>
+        <button class="btn sec" data-qual="low">LOW</button>
+        <button class="btn sec" data-qual="med">MED</button>
+        <button class="btn sec" data-qual="high">HIGH</button>
+      </div>
+      <div style="font-size:8px;margin-bottom:6px">VOLUME</div>
+      <input type="range" id="set-vol" min="0" max="100" value="60">
+      <div class="row">
+        <button class="btn warn" id="set-mute">UNMUTED</button>
+      </div>
+      <div class="sub" style="margin-top:12px">
+        KEYS: ARROWS/WASD DRIVE, SPACE NITRO, SHIFT DRIFT, H HORN, C CAM, P QUALITY, M MUTE, ESC PAUSE
+      </div>
+      <div class="row">
+        <button class="btn sec" id="btn-quit-lobby">LOBBY</button>
+        <button class="btn" id="btn-resume">RESUME</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RESULTS & PODIUM -->
+  <div id="scr-results" class="overlay hidden">
+    <div class="card">
+      <h2>PODIUM &amp; RESULTS</h2>
+      <div id="res-list"></div>
+      <div class="row">
+        <button class="btn" id="btn-rematch">REMATCH</button>
+        <button class="btn cyan" id="btn-res-maps">CIRCUITS</button>
+        <button class="btn sec" id="btn-res-lobby">LOBBY</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="three.min.js"></script>
+  <script src="peerjs.min.js"></script>
+  <script src="qrcode.js"></script>
+  <script src="config.js"></script>
+  <script src="cars.js"></script>
+  <script src="maps.js"></script>
+  <script src="audio.js"></script>
+  <script src="game.js"></script>
+</body>
+
+</html>
