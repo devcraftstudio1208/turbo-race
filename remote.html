@@ -1,40 +1,59 @@
 <!doctype html><html><head><meta charset="utf-8"><title>Turbo Race Remote</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
 <style>
 *{box-sizing:border-box;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
-body{margin:0;height:100dvh;background:#0b1020;color:#fff;font-family:system-ui;touch-action:none;overflow:hidden;display:flex;flex-direction:column}
-#top{padding:8px;text-align:center}#status{font-weight:700}
-input{width:110px;font-size:22px;text-align:center;border-radius:8px;border:0;padding:6px}
-.s{font-size:15px;padding:8px 14px;border:0;border-radius:8px;background:#2c3a6b;color:#fff;margin:4px}
-#pad{flex:1;display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:10px;padding:10px}
-.b{border-radius:20px;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:800;background:#1c2750;touch-action:none}
-.b.on{filter:brightness(1.7);transform:scale(.97)}
-[data-k=g]{background:#15803d}[data-k=b]{background:#b91c1c}[data-k=n]{background:#c2410c}
-#col{display:grid;grid-template-rows:1fr 1.6fr;gap:10px}#col .b{font-size:20px}
-@media(orientation:portrait){#pad{grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr}}
+body{margin:0;height:100dvh;background:#05070f;color:#fff;font-family:"Press Start 2P",monospace;touch-action:none;overflow:hidden;padding:8px}
+#shell{height:100%;border-radius:38px;background:linear-gradient(160deg,#2b3150,#12162b);border:3px solid var(--c,#22d3ee);box-shadow:inset 0 2px 12px #fff2,0 0 24px var(--c,#22d3ee);display:grid;grid-template-columns:1fr 1.05fr 1fr;align-items:center;padding:10px}
+#stick{justify-self:center;width:min(27vw,58vh);aspect-ratio:1;border-radius:50%;background:#090c19;border:4px solid #39406a;position:relative;touch-action:none}
+#knob{position:absolute;left:29%;top:29%;width:42%;height:42%;border-radius:50%;background:radial-gradient(circle at 35% 30%,#5b668f,#1b2038);box-shadow:0 6px 12px #000;pointer-events:none}
+#stick:before,#stick:after{position:absolute;top:44%;font-size:14px;color:#66709c}
+#stick:before{content:"<";left:7%}#stick:after{content:">";right:7%}
+#mid{align-self:stretch;display:flex;flex-direction:column;justify-content:center;gap:10px;text-align:center}
+#screen{background:#06130d;border:4px solid #000;border-radius:12px;padding:12px 6px;color:#4ade80}
+#status{font-size:9px;line-height:1.7;margin-bottom:8px}
+input{width:104px;font:inherit;font-size:16px;text-align:center;background:#000;color:#4ade80;border:2px solid #14532d;border-radius:6px;padding:6px;user-select:text;-webkit-user-select:text}
+.s{font:inherit;font-size:8px;padding:11px 8px;border:0;border-radius:20px;background:#39406a;color:#fff;box-shadow:0 4px 0 #000}
+.row{display:flex;gap:6px;justify-content:center}
+#btns{justify-self:center;position:relative;width:min(29vw,66vh);aspect-ratio:1}
+.b{position:absolute;width:45%;aspect-ratio:1;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:clamp(7px,1.25vw,11px);box-shadow:0 6px 0 #0009,inset 0 3px 8px #fff4;touch-action:none}
+.b.on{transform:translateY(5px);box-shadow:0 1px 0 #0009;filter:brightness(1.4)}
+#rot{display:none}
+@media(orientation:portrait){#rot{display:flex;position:fixed;inset:0;z-index:9;background:#05070f;align-items:center;justify-content:center;text-align:center;font-size:13px;line-height:2}}
 </style></head><body>
-<div id="top"><div id="status">Enter the code from the game screen</div>
-<div><input id="code" inputmode="numeric" maxlength="4" placeholder="1234"><button class="s" id="join">Join</button><button class="s" id="start">Start race</button><button class="s" id="full">Full screen</button></div></div>
-<div id="pad"><div class="b" data-k="l">&#9664;</div><div class="b" data-k="r">&#9654;</div>
-<div id="col"><div class="b" data-k="n">NITRO</div><div class="b" data-k="b">BRAKE</div></div><div class="b" data-k="g">GAS</div></div>
+<div id="rot">TURN YOUR PHONE<br>SIDEWAYS</div>
+<div id="shell"><div id="stick"><div id="knob"></div></div>
+<div id="mid"><div id="screen"><div id="status">ENTER THE CODE</div><input id="code" inputmode="numeric" maxlength="4" placeholder="1234"></div>
+<div class="row"><button class="s" id="join">JOIN</button><button class="s" id="start">START</button></div>
+<div class="row"><button class="s" id="cam">CAMERA</button><button class="s" id="full">FULL</button></div></div>
+<div id="btns"><div class="b" data-k="n" style="left:27.5%;top:0;background:#ea580c">NITRO</div>
+<div class="b" data-k="b" style="left:0;top:54%;background:#dc2626">BRAKE</div>
+<div class="b" data-k="g" style="right:0;top:54%;background:#16a34a">GAS</div></div></div>
 <script src="peerjs.min.js"></script><script src="config.js"></script>
 <script>
-const $=i=>document.getElementById(i),st=$('status');let peer,conn,held={};
-function join(){const r=$('code').value.trim();if(!/^\d{4}$/.test(r))return st.textContent='Enter the 4-digit code';
- if(peer)peer.destroy();st.textContent='Connecting...';peer=new Peer(window.PEER_OPTS||{});
+const $=i=>document.getElementById(i),st=$('status');let peer,conn,held={},steer=0,sid=null;
+function join(){const r=$('code').value.trim();if(!/^\d{4}$/.test(r))return st.textContent='ENTER THE 4-DIGIT CODE';
+ if(peer)peer.destroy();st.textContent='CONNECTING...';peer=new Peer(window.PEER_OPTS||{});
  peer.on('open',()=>{conn=peer.connect('turborace-'+r);
-  conn.on('data',d=>{if(d.full)st.textContent='Game is full (4 players)';else{st.textContent='You are Player '+(d.p+1);st.style.color=d.color}});
-  conn.on('close',()=>st.textContent='Disconnected. Tap Join again')});
- peer.on('error',e=>st.textContent=e.type=='peer-unavailable'?'No game with that code':'Connection problem: '+e.type);}
-$('join').onclick=join;$('start').onclick=()=>conn&&conn.open&&conn.send({start:1});
+  conn.on('data',d=>{if(d.full)st.textContent='GAME IS FULL';else{st.textContent='YOU ARE PLAYER '+(d.p+1);$('shell').style.setProperty('--c',d.color)}});
+  conn.on('close',()=>st.textContent='DISCONNECTED. TAP JOIN')});
+ peer.on('error',e=>st.textContent=e.type=='peer-unavailable'?'NO GAME WITH THAT CODE':'ERROR: '+e.type);}
+const tx=d=>conn&&conn.open&&conn.send(d);
+$('join').onclick=join;$('start').onclick=()=>tx({start:1});$('cam').onclick=()=>tx({cam:1});
 $('full').onclick=async()=>{try{await document.documentElement.requestFullscreen();await screen.orientation.lock('landscape')}catch(e){}};
-function send(){const k=Object.values(held);if(conn&&conn.open)conn.send({s:k.includes('r')-k.includes('l'),g:k.includes('g'),b:k.includes('b'),n:k.includes('n')});
+function send(){const k=Object.values(held);tx({s:steer,g:k.includes('g')||k.includes('n'),b:k.includes('b'),n:k.includes('n')});
  document.querySelectorAll('.b').forEach(b=>b.classList.toggle('on',k.includes(b.dataset.k)))}
 document.querySelectorAll('.b').forEach(b=>{
  b.onpointerdown=e=>{held[e.pointerId]=b.dataset.k;b.setPointerCapture(e.pointerId);navigator.vibrate&&navigator.vibrate(15);send()};
  b.onpointerup=b.onpointercancel=b.onlostpointercapture=e=>{delete held[e.pointerId];send()}});
+const S=$('stick'),kn=$('knob');
+function move(e){const r=S.getBoundingClientRect(),m=r.width*.3;let x=Math.max(-m,Math.min(m,e.clientX-r.left-r.width/2));
+ kn.style.transform=`translateX(${x/(r.width*.42)*100}%)`;x/=m;steer=Math.abs(x)<.1?0:Math.round(x*100)/100;send()}
+S.onpointerdown=e=>{if(sid!==null)return;sid=e.pointerId;S.setPointerCapture(sid);move(e)};
+S.onpointermove=e=>{if(e.pointerId===sid)move(e)};
+S.onpointerup=S.onpointercancel=S.onlostpointercapture=e=>{if(e.pointerId!==sid)return;sid=null;steer=0;kn.style.transform='';send()};
 document.oncontextmenu=e=>e.preventDefault();
-setInterval(send,100);
+setInterval(send,80);
 const q=new URLSearchParams(location.search).get('room');if(q){$('code').value=q;join()}
 </script></body></html>
