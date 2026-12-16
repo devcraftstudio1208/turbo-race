@@ -1,160 +1,708 @@
-<!doctype html><html><head><meta charset="utf-8"><title>Turbo Race</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
-<style>
-body{margin:0;background:#000;color:#fff;font-family:"Press Start 2P",monospace;overflow:hidden}
-canvas{position:fixed;inset:0;width:100%;height:100%}
-#gl{image-rendering:pixelated}
-#panel{position:fixed;left:24px;top:50%;transform:translateY(-50%);width:280px;background:#0b1026e8;border:4px solid #22d3ee;box-shadow:8px 8px 0 #000;padding:18px;text-align:center}
-h1{font-size:26px;line-height:1.3;margin:0 0 14px;color:#facc15;text-shadow:4px 4px 0 #e11d48}
-#qr{background:#fff;padding:8px;width:180px;margin:auto}#qr svg{display:block;width:100%;height:auto}
-#code{font-size:28px;letter-spacing:8px;margin:12px 0 6px}
-#players{text-align:left;margin:14px 0;font-size:9px;line-height:2.4}
-button{background:#22c55e;color:#04210f;border:0;padding:13px;width:100%;font:inherit;font-size:12px;cursor:pointer;box-shadow:4px 4px 0 #000}
-small{font-size:7px;line-height:2;display:block;margin-top:12px;color:#9fb0e0}a{color:#7dd3fc;font-size:8px}
-</style></head><body><canvas id="gl"></canvas><canvas id="hud"></canvas>
-<div id="panel"><h1>TURBO<br>RACE</h1><div id="qr"></div><div id="code">....</div><a id="link" target="_blank">remote link</a>
-<div id="players">Connecting...</div><button id="start">START RACE</button>
-<small>KEYBOARD: arrows drive, space nitro, C camera, P pixels</small></div>
-<script src="three.min.js"></script><script src="peerjs.min.js"></script><script src="qrcode.js"></script><script src="config.js"></script>
-<script>
-const LAPS=3,HW=13,N=600,COL=['#ef4444','#3b82f6','#facc15','#22c55e'];
-const curve=new THREE.CatmullRomCurve3([[0,-190],[150,-200],[240,-120],[220,0],[120,50],[100,140],[0,200],[-140,190],[-240,110],[-190,10],[-240,-90],[-160,-180]].map(p=>new THREE.Vector3(p[0],0,p[1])),true);
-const PT=curve.getSpacedPoints(N).slice(0,N);
-const TAN=PT.map((p,i)=>PT[(i+1)%N].clone().sub(PT[(i+N-1)%N]).normalize());
-const NOR=TAN.map(t=>new THREE.Vector3(-t.z,0,t.x));
-// ---- world
-const R=new THREE.WebGLRenderer({canvas:document.getElementById('gl')});R.autoClear=false;
-const scene=new THREE.Scene();scene.background=new THREE.Color('#7cc4ff');scene.fog=new THREE.Fog('#7cc4ff',160,520);
-scene.add(new THREE.HemisphereLight('#fff','#4d7c3a',1.6));
-const sun=new THREE.DirectionalLight('#fff4d6',1.8);sun.position.set(120,200,60);scene.add(sun);
-const mat=c=>new THREE.MeshLambertMaterial({color:c,flatShading:true});
-function mesh(g,c,x,y,z,parent=scene){const m=new THREE.Mesh(g,mat(c));m.position.set(x,y,z);parent.add(m);return m}
-const box=(w,h,d,c,x,y,z,p)=>mesh(new THREE.BoxGeometry(w,h,d),c,x,y,z,p);
-mesh(new THREE.PlaneGeometry(3000,3000),'#3f9b3f',0,0,0).rotation.x=-Math.PI/2;
-function ribbon(a,b,y,color){const pos=[],col=[],C=new THREE.Color();
- for(let i=0;i<N;i++){const j=(i+1)%N,q=[[i,a],[i,b],[j,a],[i,b],[j,b],[j,a]];C.set(color(i));
-  for(const [k,o] of q){pos.push(PT[k].x+NOR[k].x*o,y,PT[k].z+NOR[k].z*o);col.push(C.r,C.g,C.b)}}
- const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
- scene.add(new THREE.Mesh(g,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide})))}
-ribbon(-HW-9,HW+9,.04,i=>i%12<6?'#d9bd7a':'#cfae66');
-ribbon(-HW,HW,.1,i=>i<4?'#ffffff':i%10<5?'#3b4252':'#353c4a');
-ribbon(-.35,.35,.16,i=>i%16<8?'#facc15':'#3b4252');
-for(const s of[-1,1])ribbon(s*HW,s*(HW+2),.18,i=>i%10<5?'#e11d48':'#f8fafc');
-let seed=9;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
-for(let n=0,k=0;n<260&&k<9000;k++){const x=rnd()*760-380,z=rnd()*660-330;
- if(PT.some((p,i)=>i%3==0&&(p.x-x)**2+(p.z-z)**2<(HW+15)**2))continue;n++;
- const s=.8+rnd();box(1.4*s,5*s,1.4*s,'#6b3f1d',x,2.5*s,z);
- for(let l=0;l<3;l++)box((8-l*2.3)*s,3.4*s,(8-l*2.3)*s,['#166534','#15803d','#22a04a'][l],x,(6+l*3.2)*s,z)}
-for(let i=0;i<22;i++){const a=i/22*6.283,h=70+rnd()*110;mesh(new THREE.ConeGeometry(70+rnd()*60,h,5),'#64748b',Math.cos(a)*560,h/2,Math.sin(a)*520);}
-{const g=new THREE.Group();g.position.copy(PT[0]);g.rotation.y=Math.atan2(TAN[0].x,TAN[0].z);scene.add(g);
- for(const s of[-1,1])box(2,16,2,'#e5e7eb',s*(HW+4),8,0,g);
- for(let i=0;i<16;i++)for(let j=0;j<2;j++)box(2.25,2,1.5,(i+j)%2?'#111':'#fff',-16.9+i*2.25,14+j*2,0,g);
- for(let r=0;r<5;r++){box(8,3+r*3,70,'#94a3b8',-(HW+18+r*8),(3+r*3)/2,35,g);
-  for(let c=0;c<20;c++)box(2,3,2,COL[(r+c)%4],-(HW+18+r*8),4.5+r*3,4+c*3.3,g)}}
-function makeCar(color){const g=new THREE.Group(),b=new THREE.Group();g.add(b);
- box(3.6,1.2,7.4,color,0,1.2,0,b);box(2.8,1.2,3.2,'#1e293b',0,2.3,-.6,b);box(3,.25,1.6,color,0,3,-.8,b);
- box(.8,.15,7.5,'#fff',0,1.87,0,b);box(4,.3,1.2,'#111',0,2.6,-3.5,b);
- for(const s of[-1,1]){box(.3,1,.5,'#111',s*1.3,2,-3.5,b);box(.8,.4,.2,'#fef08a',s*1.2,1.4,3.75,b);box(.8,.4,.2,'#ff2222',s*1.2,1.4,-3.75,b);
-  for(const z of[-2.4,2.4])box(.9,1.6,1.7,'#0a0a0a',s*2.1,.8,z,b)}
- const f=mesh(new THREE.ConeGeometry(1,5,5),'#fb923c',0,1.2,-6.2,b);f.rotation.x=-Math.PI/2;f.material=new THREE.MeshBasicMaterial({color:'#fb923c'});
- scene.add(g);return{g,b,f}}
-// ---- players
-const cars=[null,null,null,null];let state='lobby',t0=0,winners=[],pixel=true;
-function place(c,i){const k=N-8-(i>>1)*9,o=i%2?5.5:-5.5;
- Object.assign(c,{x:PT[k].x+NOR[k].x*o,z:PT[k].z+NOR[k].z*o,a:Math.atan2(TAN[k].x,TAN[k].z),v:0,idx:k,prog:k-N,done:0,boost:100,fresh:1})}
-function add(conn,keys){const i=cars.findIndex(c=>!c);if(i<0)return null;
- const c={i,conn,keys,fpv:true,inp:{s:0},m:makeCar(COL[i]),cam:new THREE.PerspectiveCamera(72,1,.2,1500)};place(c,i);cars[i]=c;list();return c}
-function drop(c){if(c&&cars[c.i]===c){scene.remove(c.m.g);cars[c.i]=null;list()}}
-function list(){document.getElementById('players').innerHTML=cars.map((c,i)=>`<span style="color:${COL[i]}">&#9632;</span> P${i+1} ${c?(c.keys?'KEYBOARD':'READY'):'waiting'}`).join('<br>')}
-let code,peer;
-function host(){code=String(1000+Math.random()*9000|0);
- peer=new Peer('turborace-'+code,window.PEER_OPTS||{});
- peer.on('open',()=>{const u=new URL('remote.html?room='+code,location.href).href;
-  document.getElementById('code').textContent=code;document.getElementById('link').href=u;
-  const q=qrcode(0,'M');q.addData(u);q.make();document.getElementById('qr').innerHTML=q.createSvgTag({scalable:true});list()});
- peer.on('error',e=>{if(e.type=='unavailable-id'){peer.destroy();host()}else document.getElementById('players').textContent='Connection problem: '+e.type});
- peer.on('disconnected',()=>{if(!peer.destroyed)peer.reconnect()});
- peer.on('connection',conn=>{let c=null,iv;
-  conn.on('open',()=>{c=add(conn);if(!c){conn.send({full:1});return}conn.send({p:c.i,color:COL[c.i]});c.seen=Date.now()});
-  conn.on('data',d=>{if(!c)return;c.seen=Date.now();if(d.start)start();else if(d.cam)c.fpv=!c.fpv;else c.inp={s:Math.max(-1,Math.min(1,+d.s||0)),g:!!d.g,b:!!d.b,n:!!d.n}});
-  const bye=()=>{clearInterval(iv);drop(c);c=null};conn.on('close',bye);conn.on('error',bye);
-  iv=setInterval(()=>{if(c&&Date.now()-c.seen>6000){bye();conn.close()}},1000);
- });}
-host();list();
-function start(){if(state=='count'||state=='race')return;if(!cars.some(c=>c))return alert('Connect a phone or press an arrow key first');
- cars.forEach((c,i)=>c&&place(c,i));winners=[];state='count';t0=performance.now();document.getElementById('start').blur()}
-document.getElementById('start').onclick=start;
-const K={};let kc=null;
-onkeydown=e=>{K[e.code]=1;if(e.code.startsWith('Arrow')||e.code=='Space'){e.preventDefault();if(e.code!='Space'&&(!kc||cars[kc.i]!==kc))kc=add(null,true)}
- if(e.repeat)return;if(e.code=='KeyC'&&kc)kc.fpv=!kc.fpv;if(e.code=='KeyP'){pixel=!pixel;size()}};
-onkeyup=e=>K[e.code]=0;
-onblur=()=>{for(const k in K)K[k]=0};
-function update(dt){
- const now=performance.now();
- if(state=='count'&&now-t0>3000){state='race';t0=now}
- for(const c of cars){if(!c)continue;
-  if(c.keys)c.inp={s:(K.ArrowRight||0)-(K.ArrowLeft||0),g:K.ArrowUp,b:K.ArrowDown,n:K.Space};
-  const go=state=='race'&&!c.done,p=go?c.inp:{s:0};
-  let best=1e9,bi=c.idx;for(let d=-30;d<=30;d++){const k=(c.idx+d+N)%N,q=(PT[k].x-c.x)**2+(PT[k].z-c.z)**2;if(q<best){best=q;bi=k}}
-  let d=bi-c.idx;if(d>N/2)d-=N;if(d<-N/2)d+=N;c.prog+=d;c.idx=bi;
-  const off=(c.x-PT[bi].x)*NOR[bi].x+(c.z-PT[bi].z)*NOR[bi].z;
-  if(Math.abs(off)>HW+22){const o=Math.sign(off)*(HW+22);c.x=PT[bi].x+NOR[bi].x*o;c.z=PT[bi].z+NOR[bi].z*o;c.v*=.97}
-  const nitro=p.n&&p.g&&c.boost>0;c.boost=Math.max(0,Math.min(100,c.boost+(nitro?-35:8)*dt));
-  if(p.g)c.v+=(nitro?100:58)*dt;if(p.b)c.v-=90*dt;
-  c.v*=Math.pow(Math.abs(off)>HW+2?.25:.6,dt);c.v=Math.max(-22,Math.min(c.v,nitro?115:85));
-  c.a-=p.s*2*dt*Math.min(1,Math.abs(c.v)/20)*Math.sign(c.v);
-  c.x+=Math.sin(c.a)*c.v*dt;c.z+=Math.cos(c.a)*c.v*dt;
-  c.m.f.visible=!!nitro;c.m.b.rotation.z+=((p.s||0)*.07-c.m.b.rotation.z)*Math.min(1,8*dt);
-  if(go&&c.prog>=LAPS*N){c.done=(now-t0)/1000;winners.push(c)}
- }
- for(let i=0;i<4;i++)for(let j=i+1;j<4;j++){const a=cars[i],b=cars[j];if(!a||!b)continue;
-  const dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);if(d>0&&d<5.5){const k=(5.5-d)/2/d;a.x-=dx*k;a.z-=dz*k;b.x+=dx*k;b.z+=dz*k}}
- if(state=='race'&&cars.some(c=>c)&&cars.every(c=>!c||c.done))state='over';
- if(state!='lobby'&&!cars.some(c=>c))state='lobby';
- document.getElementById('panel').style.display=state=='race'||state=='count'?'none':'block';
-}
-// ---- render
-const hud=document.getElementById('hud'),g=hud.getContext('2d');let W,H;
-function size(){W=innerWidth;H=innerHeight;R.setPixelRatio(pixel?1/3:Math.min(2,devicePixelRatio));R.setSize(W,H,false);
- const r=devicePixelRatio||1;hud.width=W*r;hud.height=H*r;g.setTransform(r,0,0,r,0,0)}
-onresize=size;size();
-const lobbyCam=new THREE.PerspectiveCamera(55,1,1,2500);
-function txt(s,x,y,z,col='#fff',al='center'){g.font=`${z}px "Press Start 2P",monospace`;g.textAlign=al;g.fillStyle='#000';g.fillText(s,x+z*.12,y+z*.12);g.fillStyle=col;g.fillText(s,x,y)}
-function views(n){if(n==1)return[[0,0,W,H]];if(n==2)return[[0,0,W/2,H],[W/2,0,W/2,H]];return[[0,0,W/2,H/2],[W/2,0,W/2,H/2],[0,H/2,W/2,H/2],[W/2,H/2,W/2,H/2]]}
-function minimap(x,y,s,me){g.fillStyle='#000a';g.fillRect(x,y,s,s);g.strokeStyle='#22d3ee';g.lineWidth=2;g.strokeRect(x,y,s,s);
- const m=p=>[x+s/2+p.x*s/560,y+s/2+p.z*s/560];
- g.beginPath();PT.forEach(p=>g.lineTo(...m(p)));g.closePath();g.strokeStyle='#cbd5e1';g.lineWidth=s/28;g.lineJoin='round';g.stroke();
- const f=m(PT[0]);g.fillStyle='#fff';g.fillRect(f[0]-2,f[1]-s/16,4,s/8);
- for(const c of cars)if(c){const q=m(c),z=s/(c===me?14:20);g.fillStyle=COL[c.i];g.fillRect(q[0]-z/2,q[1]-z/2,z,z);if(c===me){g.strokeStyle='#fff';g.lineWidth=1.5;g.strokeRect(q[0]-z/2,q[1]-z/2,z,z)}}}
-function playerHud(c,[x,y,w,h]){const u=Math.min(w/55,h/32);
- g.strokeStyle='#000';g.lineWidth=3;g.strokeRect(x,y,w,h);
- const rank=1+cars.filter(o=>o&&o!==c&&(o.done?(!c.done||o.done<c.done):!c.done&&o.prog>c.prog)).length;
- txt('P'+(c.i+1)+'  '+rank+['ST','ND','RD','TH'][rank-1],x+u,y+u*2.3,u*1.15,COL[c.i],'left');
- txt(c.done?'FINISH '+c.done.toFixed(1)+'s':'LAP '+Math.min(LAPS,Math.max(1,Math.floor(c.prog/N)+1))+'/'+LAPS,x+u,y+u*4.3,u,'#fff','left');
- txt(c.fpv?'FPV':'CHASE',x+u,y+u*6.1,u*.7,'#7dd3fc','left');
- const ms=Math.min(w,h)*.27;minimap(x+w-ms-u,y+u,ms,c);
- txt(Math.round(Math.abs(c.v)*3),x+w-u*5.8,y+h-u*2,u*2.3,'#facc15','right');txt('KMH',x+w-u,y+h-u*2,u*.9,'#fff','right');
- txt('NITRO',x+u,y+h-u*2.9,u*.75,'#fb923c','left');
- for(let b=0;b<10;b++){g.fillStyle=c.boost>b*10?'#fb923c':'#0008';g.fillRect(x+u+b*u*1.25,y+h-u*2.2,u,u*1.1)}
- if(c.fpv){g.fillStyle='#0b1020e6';g.beginPath();g.moveTo(x,y+h);g.lineTo(x+w*.33,y+h);g.quadraticCurveTo(x+w/2,y+h*.79,x+w*.67,y+h);g.fill();
-  g.save();g.translate(x+w/2,y+h*1.02);g.rotate((c.inp.s||0)*.55);g.beginPath();g.arc(0,0,h*.17,0,7);g.lineWidth=h*.028;g.strokeStyle='#111';g.stroke();g.fillStyle=COL[c.i];g.fillRect(-h*.009,-h*.183,h*.018,h*.03);g.restore()}
-}
-function draw(dt){
- R.setScissorTest(false);R.clear();g.clearRect(0,0,W,H);
- const live=cars.filter(c=>c);
- if(state=='lobby'||!live.length){const t=performance.now()/14000;lobbyCam.aspect=W/H;lobbyCam.updateProjectionMatrix();
-  lobbyCam.position.set(Math.sin(t)*390,210,Math.cos(t)*390);lobbyCam.lookAt(0,0,0);R.setViewport(0,0,W,H);R.render(scene,lobbyCam);return}
- const V=views(live.length);R.setScissorTest(true);
- live.forEach((c,n)=>{const [x,y,w,h]=V[n],s=Math.sin(c.a),k=Math.cos(c.a);
-  for(const o of live){o.m.g.position.set(o.x,0,o.z);o.m.g.rotation.y=o.a;o.m.g.visible=!(o===c&&c.fpv)}
-  const cam=c.cam;cam.aspect=w/h;cam.fov=72+Math.max(0,c.v-60)*.25;cam.updateProjectionMatrix();
-  if(c.fpv){cam.position.set(c.x+s*.6,3.3,c.z+k*.6);cam.lookAt(c.x+s*30,2.6,c.z+k*30)}
-  else{const t=new THREE.Vector3(c.x-s*19,8,c.z-k*19);if(c.fresh)cam.position.copy(t);else cam.position.lerp(t,1-Math.exp(-6*dt));cam.lookAt(c.x,2.5,c.z)}
-  c.fresh=0;R.setViewport(x,H-y-h,w,h);R.setScissor(x,H-y-h,w,h);R.render(scene,cam);playerHud(c,V[n])});
- if(live.length==3){const [x,y,w,h]=V[3],s=Math.min(w,h)*.8;minimap(x+(w-s)/2,y+(h-s)/2,s)}
- if(state=='count')txt(Math.max(1,Math.ceil(3-(performance.now()-t0)/1000)),W/2,H*.45,H*.2,'#facc15');
- if(state=='race'&&performance.now()-t0<900)txt('GO!',W/2,H*.45,H*.17,'#22c55e');
- if(state=='over'&&winners[0])txt('P'+(winners[0].i+1)+' WINS!',W*.64,H*.45,Math.min(W/18,70),COL[winners[0].i]);
-}
-let prev=performance.now();(function loop(n){const dt=Math.min(.04,(n-prev)/1000);prev=n;update(dt);draw(dt);requestAnimationFrame(loop)})(prev);
-</script></body></html>
+<!doctype html>
+<html>
+
+<head>
+  <meta charset="utf-8">
+  <title>Turbo Race</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: #050816;
+      color: #fff;
+      font-family: "Press Start 2P", monospace;
+      overflow: hidden;
+    }
+
+    #gl,
+    #hud {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    #gl {
+      z-index: 0;
+      image-rendering: pixelated;
+    }
+
+    #hud {
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    /* Subtle arcade scanline polish */
+    #scanlines {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 5;
+      background: repeating-linear-gradient(to bottom,
+          transparent 0px,
+          transparent 3px,
+          rgba(0, 0, 0, 0.07) 3px,
+          rgba(0, 0, 0, 0.07) 4px);
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      pointer-events: none;
+    }
+
+    .card {
+      pointer-events: auto;
+      background: #0b1026ee;
+      border: 4px solid #22d3ee;
+      box-shadow: 10px 10px 0 #000;
+      padding: clamp(14px, 2vw, 24px);
+      max-height: 91vh;
+      overflow-y: auto;
+      animation: popIn .22s ease-out;
+    }
+
+    @keyframes popIn {
+      from {
+        transform: scale(.94);
+        opacity: 0;
+      }
+
+      to {
+        transform: scale(1);
+        opacity: 1;
+      }
+    }
+
+    h1 {
+      font-size: clamp(26px, 4vw, 48px);
+      line-height: 1.25;
+      margin: 0 0 12px;
+      color: #facc15;
+      text-shadow: 4px 4px 0 #e11d48;
+      text-align: center;
+    }
+
+    h2 {
+      font-size: clamp(13px, 1.55vw, 20px);
+      color: #22d3ee;
+      margin: 0 0 12px;
+      text-align: center;
+    }
+
+    .btn {
+      background: #22c55e;
+      color: #04210f;
+      border: 0;
+      padding: 12px 14px;
+      width: 100%;
+      font: inherit;
+      font-size: clamp(9px, 1.0vw, 12px);
+      cursor: pointer;
+      box-shadow: 4px 4px 0 #000;
+      transition: transform .08s, filter .12s;
+    }
+
+    .btn:hover {
+      filter: brightness(1.08);
+    }
+
+    .btn:active {
+      transform: translate(2px, 2px);
+      box-shadow: 2px 2px 0 #000;
+    }
+
+    .btn.sec {
+      background: #334155;
+      color: #fff;
+    }
+
+    .btn.warn {
+      background: #f59e0b;
+      color: #1c1000;
+    }
+
+    .btn.cyan {
+      background: #06b6d4;
+      color: #041d24;
+    }
+
+    .btn.active {
+      outline: 3px solid #facc15;
+      filter: brightness(1.2);
+    }
+
+    .row {
+      display: flex;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    /* Top utility bar centered so it never covers minimaps or rank HUD */
+    #top-bar {
+      position: fixed;
+      top: 8px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 25;
+      display: flex;
+      gap: 8px;
+    }
+
+    .mini-btn {
+      background: #0b1026e0;
+      color: #fff;
+      border: 2px solid #22d3ee;
+      padding: 7px 10px;
+      font: inherit;
+      font-size: 8px;
+      cursor: pointer;
+      box-shadow: 3px 3px 0 #000;
+    }
+
+    /* Non-blocking toast */
+    #toast {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 30;
+      background: #1e293b;
+      border: 3px solid #facc15;
+      color: #facc15;
+      padding: 10px 16px;
+      font-size: 9px;
+      box-shadow: 5px 5px 0 #000;
+    }
+
+    /* Home: anchored at bottom so 3D showcase car is unobstructed in center */
+    #scr-home {
+      align-items: flex-end;
+      padding-bottom: clamp(18px, 5vh, 48px);
+    }
+
+    #scr-home .card {
+      width: min(490px, 92vw);
+      text-align: center;
+    }
+
+    .sub {
+      font-size: 8px;
+      line-height: 1.9;
+      color: #9fb0e0;
+      margin-bottom: 14px;
+    }
+
+    /* Lobby */
+    #scr-lobby {
+      justify-content: flex-start;
+      padding-left: clamp(14px, 3vw, 40px);
+    }
+
+    #scr-lobby .card {
+      width: min(420px, 94vw);
+    }
+
+    .lob-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    .lob-head h2 {
+      margin: 0;
+    }
+
+    #ready-count {
+      font-size: 8px;
+      color: #4ade80;
+    }
+
+    #qr-wrap {
+      display: flex;
+      gap: 14px;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 10px;
+    }
+
+    #qr {
+      background: #fff;
+      padding: 6px;
+      width: 122px;
+      flex-shrink: 0;
+      border-radius: 4px;
+    }
+
+    #qr svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    #code {
+      font-size: 26px;
+      letter-spacing: 5px;
+      color: #facc15;
+      margin-bottom: 8px;
+    }
+
+    #link {
+      color: #7dd3fc;
+      font-size: 8px;
+      word-break: break-all;
+    }
+
+    #leader-note {
+      font-size: 8px;
+      color: #facc15;
+      line-height: 1.7;
+      margin: 6px 0;
+      text-align: center;
+    }
+
+    #players {
+      text-align: left;
+      margin: 8px 0;
+      font-size: 8px;
+      line-height: 1.8;
+    }
+
+    .prow {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 0;
+      border-bottom: 1px solid #1e293b;
+    }
+
+    .sw {
+      width: 12px;
+      height: 12px;
+      border: 2px solid #fff;
+      flex-shrink: 0;
+    }
+
+    .crown {
+      color: #facc15;
+      font-size: 8px;
+    }
+
+    .mdl {
+      color: #94a3b8;
+      margin-left: auto;
+    }
+
+    .ok {
+      color: #4ade80;
+    }
+
+    .warn {
+      color: #fb923c;
+    }
+
+    .muted {
+      color: #475569;
+    }
+
+    .kick {
+      background: #334155;
+      color: #cbd5e1;
+      border: 0;
+      font: inherit;
+      font-size: 9px;
+      padding: 2px 6px;
+      cursor: pointer;
+      margin-left: 4px;
+    }
+
+    .kick:hover {
+      background: #ef4444;
+      color: #fff;
+    }
+
+    /* Host Garage */
+    #scr-garage {
+      justify-content: flex-end;
+      padding-right: clamp(14px, 3vw, 40px);
+    }
+
+    #scr-garage .card {
+      width: min(415px, 94vw);
+    }
+
+    #hg-paints {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 6px;
+      margin: 10px 0;
+    }
+
+    .swatch {
+      height: 26px;
+      border: 2px solid #000;
+      cursor: pointer;
+    }
+
+    .swatch.on {
+      border: 3px solid #fff;
+      transform: scale(1.08);
+    }
+
+    .srow {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 8px;
+      margin: 6px 0;
+    }
+
+    .srow span {
+      width: 82px;
+    }
+
+    .bar {
+      flex: 1;
+      height: 10px;
+      background: #1e293b;
+      border: 1px solid #475569;
+    }
+
+    .bar i {
+      display: block;
+      height: 100%;
+      background: #22d3ee;
+    }
+
+    .opt-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin: 10px 0;
+      font-size: 8px;
+    }
+
+    .opt-box {
+      background: #111827;
+      padding: 8px;
+      border: 2px solid #334155;
+      text-align: center;
+    }
+
+    .opt-box small {
+      display: block;
+      color: #94a3b8;
+      font-size: 7px;
+      margin-bottom: 6px;
+    }
+
+    /* Map Select */
+    #scr-maps .card {
+      width: min(860px, 95vw);
+    }
+
+    #map-summary {
+      text-align: center;
+      font-size: 9px;
+      color: #facc15;
+      margin-bottom: 8px;
+    }
+
+    #map-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 10px;
+      margin: 10px 0;
+    }
+
+    .mcard {
+      background: #111827;
+      border: 3px solid #334155;
+      padding: 9px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color .15s, transform .1s;
+    }
+
+    .mcard:hover {
+      border-color: #64748b;
+    }
+
+    .mcard.active {
+      border-color: #22d3ee;
+      background: #0f2942;
+      box-shadow: 0 0 14px #22d3ee55;
+    }
+
+    .mprev {
+      display: block;
+      margin: 0 auto;
+      width: 140px;
+      height: 82px;
+      background: #070b1a;
+      border: 2px solid #1e293b;
+      border-radius: 6px;
+    }
+
+    .mname {
+      font-size: 8.5px;
+      margin: 7px 0 4px;
+      line-height: 1.4;
+    }
+
+    .mdesc {
+      font-size: 6.5px;
+      color: #94a3b8;
+      line-height: 1.5;
+      margin-bottom: 6px;
+      min-height: 20px;
+    }
+
+    .diff {
+      font-size: 7px;
+      padding: 3px 6px;
+      display: inline-block;
+    }
+
+    .diff.easy {
+      background: #16a34a;
+      color: #fff;
+    }
+
+    .diff.medium {
+      background: #d97706;
+      color: #fff;
+    }
+
+    .diff.hard {
+      background: #dc2626;
+      color: #fff;
+    }
+
+    .laps-bar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      font-size: 10px;
+      margin: 8px 0;
+    }
+
+    .laps-bar button {
+      width: 42px;
+      padding: 8px;
+    }
+
+    /* Pause & Results */
+    #scr-pause .card {
+      width: min(460px, 92vw);
+    }
+
+    #scr-results {
+      justify-content: flex-end;
+      padding-right: clamp(14px, 3vw, 40px);
+    }
+
+    #scr-results .card {
+      width: min(510px, 94vw);
+    }
+
+    .rrow {
+      display: grid;
+      grid-template-columns: 44px 44px 1fr 78px 66px;
+      gap: 6px;
+      font-size: 8px;
+      padding: 7px 4px;
+      border-bottom: 1px solid #1e293b;
+      align-items: center;
+    }
+
+    .rrow.rhead {
+      color: #7dd3fc;
+      border-bottom: 2px solid #334155;
+      font-size: 7px;
+    }
+
+    .rrow.top {
+      color: #facc15;
+    }
+
+    .q-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      margin: 8px 0 14px;
+    }
+
+    input[type=range] {
+      width: 100%;
+      accent-color: #22d3ee;
+    }
+
+    @media (max-width: 780px) {
+
+      #scr-lobby,
+      #scr-garage,
+      #scr-results {
+        justify-content: center;
+        padding: 12px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <canvas id="gl"></canvas>
+  <canvas id="hud"></canvas>
+  <div id="scanlines"></div>
+
+  <div id="top-bar" class="hidden">
+    <button class="mini-btn" id="btn-mute">SOUND: ON</button>
+    <button class="mini-btn" id="btn-pause">PAUSE / SET</button>
+  </div>
+
+  <div id="toast" class="hidden"></div>
+
+  <!-- HOME -->
+  <div id="scr-home" class="overlay">
+    <div class="card">
+      <h1>TURBO RACE</h1>
+      <div class="sub">8-PLAYER PHONE + KEYBOARD ARCADE RACING</div>
+      <button class="btn" id="btn-enter-lobby">PLAY / CREATE LOBBY</button>
+      <div class="row">
+        <button class="btn cyan" id="btn-solo">SOLO KEYBOARD</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- LOBBY -->
+  <div id="scr-lobby" class="overlay hidden">
+    <div class="card">
+      <div class="lob-head">
+        <h2>RACE LOBBY</h2>
+        <span id="ready-count">0/8 JOINED</span>
+      </div>
+      <div id="qr-wrap">
+        <div id="qr"></div>
+        <div>
+          <div id="code">....</div>
+          <a id="link" target="_blank">OPEN REMOTE</a>
+        </div>
+      </div>
+      <div id="leader-note">Connecting...</div>
+      <div id="players"></div>
+      <div class="row">
+        <button class="btn sec" id="btn-host-garage">GARAGE (KB)</button>
+        <button class="btn" id="btn-to-maps">SELECT CIRCUIT</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- HOST GARAGE -->
+  <div id="scr-garage" class="overlay hidden">
+    <div class="card">
+      <h2>HOST GARAGE</h2>
+      <div class="row" style="align-items:center;margin-top:0">
+        <button class="btn sec" id="hg-prev" style="width:52px">&lt;</button>
+        <div style="flex:1;text-align:center">
+          <div id="hg-model" style="font-size:12px;color:#facc15">HATCHBACK</div>
+          <div id="hg-desc" style="font-size:7px;color:#94a3b8;margin-top:6px"></div>
+        </div>
+        <button class="btn sec" id="hg-next" style="width:52px">&gt;</button>
+      </div>
+      <div id="hg-stats" style="margin:12px 0"></div>
+      <div id="hg-paints"></div>
+      <div class="opt-grid">
+        <div class="opt-box"><small>STRIPE</small><button class="btn sec" id="hg-stripe">SINGLE</button></div>
+        <div class="opt-box"><small>WHEELS</small><button class="btn sec" id="hg-wheel">SPORT</button></div>
+        <div class="opt-box"><small>SPOILER</small><button class="btn sec" id="hg-spoiler">NONE</button></div>
+        <div class="opt-box"><small>UNDERGLOW</small><button class="btn sec" id="hg-glow">NONE</button></div>
+      </div>
+      <button class="btn" id="btn-garage-back">SAVE &amp; BACK</button>
+    </div>
+  </div>
+
+  <!-- MAP SELECT -->
+  <div id="scr-maps" class="overlay hidden">
+    <div class="card">
+      <h2>SELECT CIRCUIT</h2>
+      <div id="map-summary">FOREST • EASY • 3 LAPS</div>
+      <div id="map-grid"></div>
+      <div class="laps-bar">
+        <span>LAPS:</span>
+        <button class="btn sec" id="btn-laps-dec">-</button>
+        <span id="laps-val" style="color:#facc15;min-width:28px;text-align:center">3</span>
+        <button class="btn sec" id="btn-laps-inc">+</button>
+      </div>
+      <div class="row">
+        <button class="btn sec" id="btn-maps-back">BACK</button>
+        <button class="btn" id="btn-start-race">START RACE</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PAUSE / SETTINGS -->
+  <div id="scr-pause" class="overlay hidden">
+    <div class="card">
+      <h2>PAUSED / SETTINGS</h2>
+      <div style="font-size:8px;margin-bottom:6px">GRAPHICS QUALITY</div>
+      <div class="q-grid">
+        <button class="btn sec" data-qual="pixel">PIXEL</button>
+        <button class="btn sec" data-qual="low">LOW</button>
+        <button class="btn sec" data-qual="med">MED</button>
+        <button class="btn sec" data-qual="high">HIGH</button>
+      </div>
+      <div style="font-size:8px;margin-bottom:6px">VOLUME</div>
+      <input type="range" id="set-vol" min="0" max="100" value="60">
+      <div class="row">
+        <button class="btn warn" id="set-mute">UNMUTED</button>
+      </div>
+      <div class="sub" style="margin-top:12px">
+        KEYS: ARROWS/WASD DRIVE, SPACE NITRO, SHIFT DRIFT, H HORN, C CAM, P QUALITY, M MUTE, ESC PAUSE
+      </div>
+      <div class="row">
+        <button class="btn sec" id="btn-quit-lobby">LOBBY</button>
+        <button class="btn" id="btn-resume">RESUME</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RESULTS & PODIUM -->
+  <div id="scr-results" class="overlay hidden">
+    <div class="card">
+      <h2>PODIUM &amp; RESULTS</h2>
+      <div id="res-list"></div>
+      <div class="row">
+        <button class="btn" id="btn-rematch">REMATCH</button>
+        <button class="btn cyan" id="btn-res-maps">CIRCUITS</button>
+        <button class="btn sec" id="btn-res-lobby">LOBBY</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="three.min.js"></script>
+  <script src="peerjs.min.js"></script>
+  <script src="qrcode.js"></script>
+  <script src="config.js"></script>
+  <script src="cars.js"></script>
+  <script src="maps.js"></script>
+  <script src="audio.js"></script>
+  <script src="game.js"></script>
+</body>
+
+</html>
