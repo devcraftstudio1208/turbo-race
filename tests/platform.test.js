@@ -933,3 +933,96 @@ test('Raja ki Rani controller strictly locks clicks to player own color and turn
   cs._onSquareTap('e7');
   assert.equal(cs.selected, 'e7', 'Solo mode must allow playing current turn side');
 });
+
+test('Dodav Gadi tilt steering helpers handle orientation, deadzone, curve, sensitivity, and invert', async () => {
+  const { wrapAngleDelta, extractTiltAxis, mapTiltToSteer, default: TurboRaceController } = await import('../src/games/turbo-race/controller.js');
+
+  assert.equal(wrapAngleDelta(190), -170);
+  assert.equal(wrapAngleDelta(-190), 170);
+
+  // Portrait uses +gamma / -gamma; Landscape uses +beta / -beta
+  assert.equal(extractTiltAxis({ beta: 20, gamma: 12 }, 0), 12);
+  assert.equal(extractTiltAxis({ beta: 20, gamma: 12 }, 180), -12);
+  assert.equal(extractTiltAxis({ beta: 20, gamma: 12 }, 90), 20);
+  assert.equal(extractTiltAxis({ beta: 20, gamma: 12 }, 270), -20);
+  assert.equal(extractTiltAxis({ beta: null, gamma: null }, 90), null);
+
+  // Deadzone suppresses tiny tremor
+  const dz = mapTiltToSteer(2.0, 0, { maxAngle: 26, sens: 1.0, deadzoneDeg: 2.8, curve: 1.3 });
+  assert.equal(dz.steer, 0);
+
+  // Smooth ramp just past deadzone, full lock at max angle, clamped past max angle
+  const slight = mapTiltToSteer(4.0, 0, { maxAngle: 26, sens: 1.0, deadzoneDeg: 2.8, curve: 1.3 });
+  assert.ok(slight.steer > 0 && slight.steer < 0.08, `Expected gentle start, got ${slight.steer}`);
+  const full = mapTiltToSteer(26, 0, { maxAngle: 26, sens: 1.0, deadzoneDeg: 2.8, curve: 1.3 });
+  assert.equal(full.steer, 1);
+  const clamped = mapTiltToSteer(60, 0, { maxAngle: 26, sens: 1.0, deadzoneDeg: 2.8, curve: 1.3 });
+  assert.equal(clamped.steer, 1);
+
+  // Higher sensitivity reaches full lock at a smaller angle, invert flips sign
+  const hiSens = mapTiltToSteer(13, 0, { maxAngle: 26, sens: 2.0, deadzoneDeg: 2.8, curve: 1.3 });
+  assert.equal(hiSens.steer, 1);
+  const inv = mapTiltToSteer(16, 0, { maxAngle: 26, sens: 1.0, deadzoneDeg: 2.8, curve: 1.3, invert: true });
+  assert.ok(inv.steer < 0);
+
+  // Garage tab hides when game is running (onScreenChange & telemetry) and stays visible in setup
+  const classSets = new Map();
+  const makeEl = (id) => {
+    const set = new Set();
+    classSets.set(id, set);
+    return {
+      dataset: { tab: id === '[data-tab="garage"]' ? 'garage' : '' },
+      classList: {
+        toggle(cls, force) { if (force === undefined) set.has(cls) ? set.delete(cls) : set.add(cls); else if (force) set.add(cls); else set.delete(cls); },
+        contains(cls) { return set.has(cls); }
+      }
+    };
+  };
+  const els = new Map([
+    ['[data-tab="garage"]', makeEl('[data-tab="garage"]')],
+    ['#trc-drive', makeEl('#trc-drive')],
+    ['#trc-garage', makeEl('#trc-garage')],
+    ['#trc-opts', makeEl('#trc-opts')]
+  ]);
+  const ctrl = new TurboRaceController({ player: { id: 'p1', slot: 0, ready: false }, screen: 'setup', vibrate() {}, sendInput() {}, sendAction() {}, sendConfig() {}, setReady() {} });
+  ctrl.root = { querySelector: sel => els.get(sel) || null, querySelectorAll: () => [] };
+  ctrl._resizeGarage3D = () => {};
+  ctrl._showTab('garage');
+  assert.equal(ctrl.tab, 'garage');
+  assert.equal(classSets.get('[data-tab="garage"]').has('hidden'), false);
+
+  ctrl.onScreenChange('gameplay');
+  assert.equal(classSets.get('[data-tab="garage"]').has('hidden'), true);
+  assert.equal(ctrl.tab, 'drive');
+  ctrl._showTab('garage'); // must stay locked out while racing
+  assert.equal(ctrl.tab, 'drive');
+
+  ctrl.onScreenChange('setup');
+  assert.equal(classSets.get('[data-tab="garage"]').has('hidden'), false);
+  ctrl.onServerMessage({ type: 'game_tel', tel: { spd: 80, rpm: 4000, nitro: 90, rank: 1, total: 1, lap: 1, laps: 3, damage: 0, state: 'race' } });
+  assert.equal(classSets.get('[data-tab="garage"]').has('hidden'), true);
+
+  // Tilt mode does not double-multiply sensitivity in _buildPayload()
+  ctrl.prefs.steerMode = 'tilt';
+  ctrl.prefs.sens = 2.0;
+  ctrl.steer = 0.4;
+  assert.equal(ctrl._buildPayload().s, 0.4);
+  ctrl.prefs.steerMode = 'wheel';
+  assert.equal(ctrl._buildPayload().s, 0.8);
+});
+
+test('Controller layout keeps HOME beside PROFILE and hides select-game row after selection', async () => {
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync(new URL('../controller.html', import.meta.url), 'utf8');
+  assert.match(html, /class="c-top-actions"[\s\S]*id="c-btn-profile"[\s\S]*id="c-gm-lib"[\s\S]*<\/div>/);
+  assert.match(html, /id="c-gm-bar"[\s\S]*id="c-gm-select-row"[\s\S]*id="c-gm-game"[\s\S]*id="c-gm-invite"/);
+  assert.doesNotMatch(html, /id="c-gm-bar"[\s\S]*id="c-gm-lib"/);
+
+  // Single phone player becomes Game Master and is authorized to select & start from controller
+  const pm = new PlayerManager();
+  const gm = new GameMasterManager(pm);
+  pm.addOrRestore({ id: 'solo_phone', isKeyboard: false, profile: { name: 'Solo' } });
+  assert.equal(gm.isGameMaster('solo_phone'), true);
+  assert.equal(gm.validateCommand('solo_phone', 'select_game'), true);
+  assert.equal(gm.validateCommand('solo_phone', 'start_match'), true);
+});

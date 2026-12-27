@@ -20,6 +20,7 @@
       <div id="c-badge">DISCONNECTED</div>
       <div class="c-top-actions">
         <button type="button" class="c-pill" id="c-btn-profile">PROFILE</button>
+        <button type="button" class="c-pill hidden" id="c-gm-lib">HOME</button>
         <button type="button" class="c-icon-btn hidden" id="c-btn-pause" aria-label="Pause Game" title="Pause"><span data-gicon="pause" data-gsize="15"></span></button>
         <button type="button" class="c-icon-btn" id="c-btn-full" aria-label="Toggle Fullscreen" title="Fullscreen"><span data-gicon="expand" data-gsize="15"></span></button>
       </div>
@@ -27,17 +28,18 @@
 
     <!-- GAME MASTER QUICK BAR -->
     <div id="c-gm-bar" class="hidden">
-      <span class="gm-pill">GM</span>
-      <select id="c-gm-game" class="c-pill" aria-label="Select Game" style="background:#1e293b">
-        <option value="turbo-race">Dodav Gadi</option>
-        <option value="taaj-ne-rakh-ghare">Taaj ne rakh Ghare</option>
-        <option value="raja-ni-rani">Raja ki Rani</option>
-        <option value="patang-baji">Patang Baaji</option>
-      </select>
-      <button type="button" class="c-pill on" id="c-gm-invite">SELECT</button>
+      <div id="c-gm-select-row" class="c-gm-select-row">
+        <span class="gm-pill">GM</span>
+        <select id="c-gm-game" class="c-pill" aria-label="Select Game" style="background:#1e293b">
+          <option value="turbo-race">Dodav Gadi</option>
+          <option value="taaj-ne-rakh-ghare">Taaj ne rakh Ghare</option>
+          <option value="raja-ni-rani">Raja ki Rani</option>
+          <option value="patang-baji">Patang Baaji</option>
+        </select>
+        <button type="button" class="c-pill on" id="c-gm-invite">SELECT</button>
+      </div>
       <button type="button" class="c-pill on hidden" id="c-gm-proceed">SETUP</button>
-      <button type="button" class="c-pill on hidden" id="c-gm-start">START</button>
-      <button type="button" class="c-pill hidden" id="c-gm-lib">HOME</button>
+      <button type="button" class="c-pill on hidden" id="c-gm-start">START GAME</button>
     </div>
 
     <div id="c-main">

@@ -55,34 +55,37 @@ export function iconSvg(name, cls = 'g-ico', size = 20) {
   return `<svg class="${cls}" viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 }
 
-export function steeringWheelSvg() {
+export function steeringWheelSvg(prefix = 'sw') {
+  const rimId = `${prefix}Rim`;
+  const spokeId = `${prefix}Spoke`;
+  const hubId = `${prefix}Hub`;
   return `<svg viewBox="0 0 220 220" width="100%" height="100%" aria-hidden="true">
     <defs>
-      <radialGradient id="swRim" cx="38%" cy="30%" r="72%">
+      <radialGradient id="${rimId}" cx="38%" cy="30%" r="72%">
         <stop offset="0%" stop-color="#475569"/>
         <stop offset="45%" stop-color="#1e293b"/>
         <stop offset="100%" stop-color="#050811"/>
       </radialGradient>
-      <linearGradient id="swSpoke" x1="0" y1="0" x2="0" y2="1">
+      <linearGradient id="${spokeId}" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0%" stop-color="#64748b"/>
         <stop offset="50%" stop-color="#334155"/>
         <stop offset="100%" stop-color="#0f172a"/>
       </linearGradient>
-      <radialGradient id="swHub" cx="40%" cy="30%" r="70%">
+      <radialGradient id="${hubId}" cx="40%" cy="30%" r="70%">
         <stop offset="0%" stop-color="#334155"/>
         <stop offset="100%" stop-color="#090d1a"/>
       </radialGradient>
     </defs>
-    <circle cx="110" cy="110" r="95" fill="none" stroke="url(#swRim)" stroke-width="24"/>
+    <circle cx="110" cy="110" r="95" fill="none" stroke="url(#${rimId})" stroke-width="24"/>
     <circle cx="110" cy="110" r="106" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="1.5"/>
     <circle cx="110" cy="110" r="83" fill="none" stroke="rgba(0,0,0,0.65)" stroke-width="2.5"/>
     <circle cx="110" cy="110" r="95" fill="none" stroke="rgba(148,163,184,0.16)" stroke-width="16" stroke-dasharray="2 5"/>
     <rect x="103" y="3" width="14" height="24" rx="4" fill="#ef4444" stroke="#fca5a5" stroke-width="1"/>
-    <path d="M26 98 L82 103 L82 122 L28 126 Z" fill="url(#swSpoke)" stroke="#0f172a" stroke-width="2"/>
-    <path d="M194 98 L138 103 L138 122 L192 126 Z" fill="url(#swSpoke)" stroke="#0f172a" stroke-width="2"/>
-    <path d="M92 132 L128 132 L122 195 L98 195 Z" fill="url(#swSpoke)" stroke="#0f172a" stroke-width="2"/>
+    <path d="M26 98 L82 103 L82 122 L28 126 Z" fill="url(#${spokeId})" stroke="#0f172a" stroke-width="2"/>
+    <path d="M194 98 L138 103 L138 122 L192 126 Z" fill="url(#${spokeId})" stroke="#0f172a" stroke-width="2"/>
+    <path d="M92 132 L128 132 L122 195 L98 195 Z" fill="url(#${spokeId})" stroke="#0f172a" stroke-width="2"/>
     <path d="M103 144 L117 144 L114 184 L106 184 Z" fill="#060913" stroke="rgba(34,211,238,0.28)" stroke-width="1"/>
-    <circle cx="110" cy="110" r="38" fill="url(#swHub)" stroke="#475569" stroke-width="2.5"/>
+    <circle cx="110" cy="110" r="38" fill="url(#${hubId})" stroke="#475569" stroke-width="2.5"/>
     <circle cx="110" cy="110" r="32" fill="none" stroke="rgba(34,211,238,0.22)" stroke-width="1.5"/>
   </svg>`;
 }

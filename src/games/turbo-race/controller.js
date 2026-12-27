@@ -31,13 +31,57 @@ function mergeLayout(raw) {
   return base;
 }
 
+export function wrapAngleDelta(deg) {
+  let d = Number(deg) || 0;
+  while (d > 180) d -= 360;
+  while (d <= -180) d += 360;
+  return d;
+}
+
+export function getScreenAngle() {
+  if (typeof screen !== 'undefined' && screen.orientation && typeof screen.orientation.angle === 'number') {
+    return ((Math.round(screen.orientation.angle / 90) * 90) % 360 + 360) % 360;
+  }
+  if (typeof window !== 'undefined' && typeof window.orientation === 'number') {
+    return ((Math.round(window.orientation / 90) * 90) % 360 + 360) % 360;
+  }
+  return 0;
+}
+
+export function extractTiltAxis(event, screenAngle = getScreenAngle()) {
+  if (!event) return null;
+  const beta = typeof event.beta === 'number' && Number.isFinite(event.beta) ? event.beta : null;
+  const gamma = typeof event.gamma === 'number' && Number.isFinite(event.gamma) ? event.gamma : null;
+  const norm = ((Math.round(screenAngle / 90) * 90) % 360 + 360) % 360;
+  // Portrait (0/180): left-right roll is gamma. Landscape (90/270): steering-wheel roll is beta.
+  if (norm === 90) return beta === null ? null : beta;
+  if (norm === 270) return beta === null ? null : -beta;
+  if (norm === 180) return gamma === null ? null : -gamma;
+  return gamma === null ? null : gamma;
+}
+
+export function mapTiltToSteer(rawAngle, zeroAngle = 0, opts = {}) {
+  const maxAngle = Math.max(10, Math.min(50, Number(opts.maxAngle) || 26));
+  const sens = Math.max(0.5, Math.min(2.0, Number(opts.sens) || 1.0));
+  const deadzoneDeg = Math.max(0, Math.min(10, opts.deadzoneDeg ?? 2.8));
+  const curve = Math.max(0.5, Math.min(3.0, Number(opts.curve) || 1.3));
+  const invert = Boolean(opts.invert);
+  const delta = wrapAngleDelta((Number(rawAngle) || 0) - (Number(zeroAngle) || 0)) * (invert ? -1 : 1);
+  const effMax = Math.max(deadzoneDeg + 4, Math.min(50, maxAngle / sens));
+  const absDelta = Math.abs(delta);
+  if (absDelta <= deadzoneDeg) return { steer: 0, delta };
+  const linear = Math.min(1, (absDelta - deadzoneDeg) / (effMax - deadzoneDeg));
+  return { steer: Math.sign(delta) * Math.pow(linear, curve), delta };
+}
+
 export default class TurboRaceController {
   constructor(api) {
     this.api = api;
     this.root = null;
     this.tab = 'drive';
+    this.isGameRunning = api.screen === 'gameplay' || api.screen === 'pause';
     this.carCfg = CARS.sanitizeConfig(storage.get('tr_car_cfg', null), api.player?.slot || 0);
-    this.prefs = Object.assign({ steerMode: 'wheel', sens: 1.0, lefty: false }, storage.get('tr_ctrl_prefs', {}));
+    this.prefs = Object.assign({ steerMode: 'wheel', sens: 1.0, lefty: false, invertTilt: false }, storage.get('tr_ctrl_prefs', {}));
     this.btnLayout = mergeLayout(storage.get('tr_btn_layout', null));
 
     this.held = {};
@@ -51,7 +95,12 @@ export default class TurboRaceController {
     this._telLastDrawKey = '';
     this.tiltEnabled = false;
     this.tiltZero = 0;
-    this.lastGamma = 0;
+    this.lastTiltRaw = null;
+    this._needsTiltCal = false;
+    this._tiltSmoothed = 0;
+    this._tiltPrevTs = 0;
+    this._tiltWatchTimer = null;
+    this._onOrientChange = null;
     this.lastSent = 0;
     this.pendTimer = null;
     this.isEditing = false;
@@ -120,13 +169,18 @@ export default class TurboRaceController {
                 <button type="button" class="trc-sbtn" id="trc-sbtn-r" aria-label="Steer Right">${iconSvg('chevronRight', 'g-ico', 28)}</button>
               </div>
               <div id="trc-tilt" class="trc-tilt hidden">
-                <div>TILT STEERING</div>
-                <div class="trc-tbar"><div id="trc-tdot" class="trc-tdot"></div></div>
-                <div style="display:flex;gap:6px">
-                  <button type="button" class="c-pill on" id="trc-tilt-en">ENABLE TILT</button>
-                  <button type="button" class="c-pill" id="trc-tilt-cal">ZERO</button>
+                <div class="trc-tilt-head">
+                  <span>TILT STEER</span>
+                  <span id="trc-tilt-status" class="trc-tilt-status">TAP ENABLE</span>
                 </div>
-                <button type="button" class="c-pill" id="trc-tilt-fb">USE BUTTONS</button>
+                <div id="trc-tilt-wheel" class="trc-tilt-wheel">${steeringWheelSvg('tw')}</div>
+                <div class="trc-tbar"><div class="trc-tdz"></div><div id="trc-tdot" class="trc-tdot"></div></div>
+                <div class="trc-tilt-btns">
+                  <button type="button" class="c-pill on" id="trc-tilt-en">ENABLE TILT</button>
+                  <button type="button" class="c-pill" id="trc-tilt-cal">RE-CENTER</button>
+                  <button type="button" class="c-pill" id="trc-tilt-inv">INVERT: OFF</button>
+                  <button type="button" class="c-pill" id="trc-tilt-fb">BUTTONS</button>
+                </div>
               </div>
               <button type="button" class="trc-paddle" id="trc-pad-up" title="Shift Up" aria-label="Shift Up">${iconSvg('plus', 'g-ico', 16)}</button>
             </div>
@@ -205,6 +259,7 @@ export default class TurboRaceController {
     this._bindOpts();
     this._applyButtonLayout();
     this._applyPrefs();
+    this._syncGarageVisibility(this.isGameRunning);
     this._drawGauge();
     this._initGarage3D();
     this._renderGarage();
@@ -213,14 +268,28 @@ export default class TurboRaceController {
     this._hbIv = setInterval(() => this.api.sendInput(this._buildPayload()), 200);
   }
 
-  _q(sel) { return this.root.querySelector(sel); }
-  _qa(sel) { return this.root.querySelectorAll(sel); }
+  _q(sel) { return this.root ? this.root.querySelector(sel) : null; }
+  _qa(sel) { return this.root ? this.root.querySelectorAll(sel) : []; }
+
+  _syncGarageVisibility(running) {
+    this.isGameRunning = Boolean(running);
+    const garageTabBtn = this._q('[data-tab="garage"]');
+    if (garageTabBtn) garageTabBtn.classList.toggle('hidden', this.isGameRunning);
+    if (this.isGameRunning && this.tab === 'garage') {
+      this._showTab('drive');
+    }
+  }
+
+  onScreenChange(screen) {
+    this._syncGarageVisibility(screen === 'gameplay' || screen === 'pause');
+  }
 
   _showTab(tab) {
+    if (tab === 'garage' && this.isGameRunning) tab = 'drive';
     this.tab = tab;
-    this._q('#trc-drive').classList.toggle('hidden', tab !== 'drive');
-    this._q('#trc-garage').classList.toggle('hidden', tab !== 'garage');
-    this._q('#trc-opts').classList.toggle('hidden', tab !== 'opts');
+    this._q('#trc-drive')?.classList.toggle('hidden', tab !== 'drive');
+    this._q('#trc-garage')?.classList.toggle('hidden', tab !== 'garage');
+    this._q('#trc-opts')?.classList.toggle('hidden', tab !== 'opts');
     this._qa('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
     if (tab === 'garage') this._resizeGarage3D();
   }
@@ -234,7 +303,8 @@ export default class TurboRaceController {
 
   _buildPayload() {
     const k = Object.values(this.held);
-    const s = Math.max(-1, Math.min(1, Math.round(this.steer * this.prefs.sens * 100) / 100));
+    const scaledSteer = this.prefs.steerMode === 'tilt' ? this.steer : this.steer * this.prefs.sens;
+    const s = Math.max(-1, Math.min(1, Math.round(scaledSteer * 100) / 100));
     return {
       s,
       g: k.includes('g') || k.includes('n'),
@@ -406,36 +476,135 @@ export default class TurboRaceController {
       sb.onpointerup = sb.onpointercancel = sb.onlostpointercapture = relSb;
     }
 
-    // Tilt Steering
+    // Tilt Steering (orientation-aware, auto-calibrated, deadzone + curve + EMA smoothing)
+    const setTiltStatus = (text, mode = '') => {
+      const st = this._q('#trc-tilt-status');
+      if (!st) return;
+      st.textContent = text;
+      st.classList.toggle('active', mode === 'active');
+      st.classList.toggle('err', mode === 'err');
+    };
+    const updateTiltVisual = (steerVal, deltaDeg = 0) => {
+      const dot = this._q('#trc-tdot');
+      if (dot) dot.style.left = `${50 + steerVal * 42}%`;
+      const tw = this._q('#trc-tilt-wheel');
+      if (tw) tw.style.transform = `rotate(${Math.round(steerVal * 68)}deg)`;
+      const absDeg = Math.round(Math.abs(deltaDeg));
+      if (!this.tiltEnabled) setTiltStatus('TAP ENABLE');
+      else if (Math.abs(steerVal) < 0.02) setTiltStatus('CENTER', 'active');
+      else setTiltStatus(`${steerVal < 0 ? 'L' : 'R'} ${absDeg}°`, 'active');
+    };
+    const resetTilt = (recalibrate = false) => {
+      this._tiltSmoothed = 0;
+      this._tiltPrevTs = 0;
+      if (recalibrate) this._needsTiltCal = true;
+      if (this.prefs.steerMode === 'tilt') {
+        this.steer = 0;
+        updateTiltVisual(0, 0);
+        this._scheduleSend();
+      }
+    };
+
     this._onOrient = e => {
       if (!this.tiltEnabled || this.prefs.steerMode !== 'tilt') return;
-      const gVal = typeof e.gamma === 'number' ? e.gamma : 0;
-      this.lastGamma = gVal;
-      const delta = gVal - this.tiltZero;
-      this.steer = Math.max(-1, Math.min(1, delta / 32));
-      const dot = this._q('#trc-tdot');
-      if (dot) dot.style.left = `${50 + this.steer * 42}%`;
+      const raw = extractTiltAxis(e);
+      if (raw === null) return;
+      clearTimeout(this._tiltWatchTimer);
+      this._tiltWatchTimer = null;
+      this.lastTiltRaw = raw;
+      if (this._needsTiltCal) {
+        this.tiltZero = raw;
+        this._needsTiltCal = false;
+        this._tiltSmoothed = 0;
+        this._tiltPrevTs = performance.now();
+      }
+      const { steer: target, delta } = mapTiltToSteer(raw, this.tiltZero, {
+        maxAngle: 26,
+        sens: this.prefs.sens,
+        deadzoneDeg: 2.8,
+        curve: 1.3,
+        invert: this.prefs.invertTilt
+      });
+      const now = performance.now();
+      const dt = this._tiltPrevTs ? Math.min(0.1, Math.max(0.004, (now - this._tiltPrevTs) / 1000)) : 0.016;
+      this._tiltPrevTs = now;
+      const alpha = 1 - Math.exp(-18 * dt);
+      const next = this._tiltSmoothed + (target - this._tiltSmoothed) * alpha;
+      this._tiltSmoothed = target === 0 && Math.abs(next) < 0.015 ? 0 : next;
+      this.steer = Math.max(-1, Math.min(1, this._tiltSmoothed));
+      updateTiltVisual(this.steer, delta);
       this._scheduleSend();
     };
     window.addEventListener('deviceorientation', this._onOrient);
 
+    this._onOrientChange = () => {
+      if (this.tiltEnabled) {
+        resetTilt(true);
+        setTiltStatus('RE-CENTERED', 'active');
+      }
+    };
+    window.addEventListener('orientationchange', this._onOrientChange);
+    try { screen.orientation?.addEventListener?.('change', this._onOrientChange); } catch {}
+
     this._q('#trc-tilt-en').onclick = async e => {
-      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      if (!this.tiltEnabled && typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
         try {
           const res = await DeviceOrientationEvent.requestPermission();
-          if (res !== 'granted') { e.target.textContent = 'DENIED'; return; }
-        } catch { e.target.textContent = 'DENIED'; return; }
+          if (res !== 'granted') {
+            e.target.textContent = 'DENIED';
+            setTiltStatus('PERMISSION DENIED', 'err');
+            return;
+          }
+        } catch {
+          e.target.textContent = 'DENIED';
+          setTiltStatus('SENSOR BLOCKED', 'err');
+          return;
+        }
       }
       this.tiltEnabled = !this.tiltEnabled;
       e.target.textContent = this.tiltEnabled ? 'TILT ACTIVE' : 'ENABLE TILT';
       e.target.classList.toggle('on', this.tiltEnabled);
-      if (!this.tiltEnabled) { this.steer = 0; this._scheduleSend(); }
+      clearTimeout(this._tiltWatchTimer);
+      if (this.tiltEnabled) {
+        this._needsTiltCal = true;
+        this._tiltSmoothed = 0;
+        this._tiltPrevTs = 0;
+        setTiltStatus('CALIBRATING...', 'active');
+        this._tiltWatchTimer = setTimeout(() => {
+          if (this.tiltEnabled && this.lastTiltRaw === null) {
+            setTiltStatus('NO SENSOR', 'err');
+          }
+        }, 1600);
+      } else {
+        this._needsTiltCal = false;
+        this.steer = 0;
+        this._tiltSmoothed = 0;
+        updateTiltVisual(0, 0);
+        this._scheduleSend();
+      }
     };
-    this._q('#trc-tilt-cal').onclick = () => { this.tiltZero = this.lastGamma; };
-    this._q('#trc-tilt-fb').onclick = () => {
-      this.prefs.steerMode = 'buttons';
+    this._q('#trc-tilt-cal').onclick = () => {
+      if (this.lastTiltRaw !== null) this.tiltZero = this.lastTiltRaw;
+      else this._needsTiltCal = true;
+      resetTilt(false);
+      this.api.vibrate(14);
+      setTiltStatus(this.tiltEnabled ? 'CENTER' : 'TAP ENABLE', this.tiltEnabled ? 'active' : '');
+    };
+    this._q('#trc-tilt-inv').onclick = () => {
+      this.prefs.invertTilt = !this.prefs.invertTilt;
       storage.set('tr_ctrl_prefs', this.prefs);
       this._applyPrefs();
+      resetTilt(false);
+    };
+    this._q('#trc-tilt-fb').onclick = () => {
+      this.tiltEnabled = false;
+      clearTimeout(this._tiltWatchTimer);
+      this.prefs.steerMode = 'buttons';
+      this.steer = 0;
+      this._tiltSmoothed = 0;
+      storage.set('tr_ctrl_prefs', this.prefs);
+      this._applyPrefs();
+      this._scheduleSend();
     };
 
     // Layout editor controls
@@ -554,10 +723,14 @@ export default class TurboRaceController {
   _bindOpts() {
     this._qa('[data-steer]').forEach(b => {
       b.onclick = () => {
-        this.prefs.steerMode = b.dataset.steer;
+        const nextMode = b.dataset.steer;
+        this.prefs.steerMode = nextMode;
         this.steer = 0;
+        this._tiltSmoothed = 0;
+        if (nextMode === 'tilt' && this.tiltEnabled) this._needsTiltCal = true;
         storage.set('tr_ctrl_prefs', this.prefs);
         this._applyPrefs();
+        this._scheduleSend();
       };
     });
     this._q('#trc-sens').oninput = e => {
@@ -583,6 +756,11 @@ export default class TurboRaceController {
     this._q('#trc-lefty').textContent = this.prefs.lefty ? 'ON' : 'OFF';
     this._q('#trc-lefty').classList.toggle('on', this.prefs.lefty);
     this._q('#trc-drive').classList.toggle('lefty', this.prefs.lefty);
+    const invBtn = this._q('#trc-tilt-inv');
+    if (invBtn) {
+      invBtn.textContent = this.prefs.invertTilt ? 'INVERT: ON' : 'INVERT: OFF';
+      invBtn.classList.toggle('on', Boolean(this.prefs.invertTilt));
+    }
   }
 
   _drawGauge() {
@@ -733,7 +911,7 @@ export default class TurboRaceController {
         pwr.classList.toggle('pwr-empty', !t.powerup);
       }
       if (t.state === 'race' || t.state === 'count') {
-        if (this.tab === 'garage') this._showTab('drive');
+        this._syncGarageVisibility(true);
       }
     }
   }
@@ -742,7 +920,12 @@ export default class TurboRaceController {
     clearInterval(this._hbIv);
     cancelAnimationFrame(this._raf);
     clearTimeout(this.pendTimer);
-    if (this._onOrient) window.removeEventListener('deviceorientation', this._onOrient);
+    clearTimeout(this._tiltWatchTimer);
+    if (this._onOrient && typeof window !== 'undefined') window.removeEventListener('deviceorientation', this._onOrient);
+    if (this._onOrientChange && typeof window !== 'undefined') {
+      window.removeEventListener('orientationchange', this._onOrientChange);
+      try { screen.orientation?.removeEventListener?.('change', this._onOrientChange); } catch {}
+    }
     if (this._gRenderer) {
       try { this._gRenderer.dispose(); } catch {}
     }

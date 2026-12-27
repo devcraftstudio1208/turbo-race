@@ -89,6 +89,7 @@ async function mountGameController(gameId, settings) {
   activeAdapter = new AdapterClass({
     THREE: window.THREE,
     player: currentPlayer,
+    screen: hostScreen,
     settings,
     vibrate: vibe,
     sendInput: input => tx({ type: 'game_input', input }),
@@ -97,6 +98,9 @@ async function mountGameController(gameId, settings) {
     setReady: ready => tx({ type: 'player_ready', ready })
   });
   activeAdapter.mount($('c-game-mount'));
+  if (typeof activeAdapter.onScreenChange === 'function') {
+    activeAdapter.onScreenChange(hostScreen);
+  }
 }
 
 function unmountGameController() {
@@ -120,14 +124,18 @@ function syncUI(msg) {
   $('c-shell').style.setProperty('--pc', currentPlayer.color || '#22d3ee');
   $('c-btn-pause').classList.toggle('hidden', hostScreen !== 'gameplay' && hostScreen !== 'pause');
 
-  // GM Bar
-  $('c-gm-bar').classList.toggle('hidden', !isGm);
-  if (isGm) {
-    $('c-gm-invite').classList.toggle('hidden', hostScreen === 'gameplay' || hostScreen === 'confirm');
-    $('c-gm-proceed').classList.toggle('hidden', hostScreen !== 'confirm');
-    $('c-gm-start').classList.toggle('hidden', hostScreen !== 'setup' && hostScreen !== 'results');
-    $('c-gm-lib').classList.toggle('hidden', hostScreen !== 'gameplay' && hostScreen !== 'results' && hostScreen !== 'setup');
-  }
+  // GM Bar: show select-game row ONLY in lobby (before a game is selected).
+  // Once a game is selected, hide the select-game row; keep HOME beside PROFILE in topbar.
+  const showSelectRow = isGm && hostScreen === 'lobby';
+  const showProceed = isGm && hostScreen === 'confirm';
+  const showStart = isGm && (hostScreen === 'setup' || hostScreen === 'results');
+  const showGmBar = showSelectRow || showProceed || showStart;
+  $('c-gm-bar').classList.toggle('hidden', !showGmBar);
+  $('c-gm-select-row')?.classList.toggle('hidden', !showSelectRow);
+  $('c-gm-proceed').classList.toggle('hidden', !showProceed);
+  $('c-gm-start').classList.toggle('hidden', !showStart);
+  $('c-gm-start').textContent = hostScreen === 'results' ? 'REMATCH' : 'START GAME';
+  $('c-gm-lib').classList.toggle('hidden', !isGm || hostScreen === 'lobby');
 
   if (hostScreen === 'confirm' && currentPlayer.inviteStatus === 'pending') {
     const m = getGameManifest(activeGameId);
@@ -139,12 +147,22 @@ function syncUI(msg) {
 
   if (hostScreen === 'setup' || hostScreen === 'gameplay' || hostScreen === 'pause') {
     showView('game');
-    mountGameController(activeGameId, msg.settings || {});
+    if (mountedGameId === activeGameId && activeAdapter) {
+      if (typeof activeAdapter.onScreenChange === 'function') {
+        activeAdapter.onScreenChange(hostScreen, msg);
+      }
+    } else {
+      mountGameController(activeGameId, msg.settings || {});
+    }
   } else {
     unmountGameController();
     showView('lobby');
     $('c-lobby-msg').textContent = isGm
-      ? 'Use the GM bar above or the TV screen to select a game.'
+      ? (hostScreen === 'confirm'
+        ? 'Tap SETUP above to open game setup.'
+        : hostScreen === 'results'
+          ? 'Tap REMATCH above or HOME to pick another game.'
+          : 'Use the bar above or the TV screen to select a game.')
       : 'Waiting for the Game Master to select a game...';
   }
 }
@@ -171,11 +189,15 @@ function connect(code, isRetry = false) {
       if (!d || typeof d !== 'object') return;
       if (d.type === 'room_full') {
         wasOpen = false;
+        $('c-gm-bar').classList.add('hidden');
+        $('c-gm-lib').classList.add('hidden');
         $('c-badge').textContent = 'ROOM FULL';
         showView('join');
       } else if (d.type === 'kicked') {
         wasOpen = false;
         unmountGameController();
+        $('c-gm-bar').classList.add('hidden');
+        $('c-gm-lib').classList.add('hidden');
         $('c-badge').textContent = 'DISCONNECTED';
         showView('join');
       } else if (d.type === 'platform_state') {
@@ -223,7 +245,7 @@ $('c-btn-save-prof').onclick = () => {
   profile.name = ($('c-prof-name').value || '').trim().slice(0, 14) || 'Player';
   storage.set('trp_profile', profile);
   tx({ type: 'profile_update', profile });
-  if (conn && conn.open) showView(hostScreen === 'gameplay' || hostScreen === 'setup' ? 'game' : 'lobby');
+  if (conn && conn.open) showView(hostScreen === 'gameplay' || hostScreen === 'setup' || hostScreen === 'pause' ? 'game' : 'lobby');
   else showView('join');
 };
 

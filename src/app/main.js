@@ -521,7 +521,7 @@ function joinKeyboardPlayer() {
   return res.player;
 }
 
-function selectGameAndInvite(gameId) {
+function selectGameAndInvite(gameId, { fromPlayerId = null } = {}) {
   const manifest = getGameManifest(gameId);
   if (!manifest) return;
   if (playerMgr.count() < 1) {
@@ -543,8 +543,18 @@ function selectGameAndInvite(gameId) {
   playerMgr.resetInvites();
   playerMgr.resetReady();
 
-  for (const p of playerMgr.getAll()) {
-    p.inviteStatus = p.isKeyboard ? 'accepted' : 'pending';
+  const allPlayers = playerMgr.getAll();
+  const otherPhones = allPlayers.filter(p => !p.isKeyboard && p.id !== fromPlayerId);
+  for (const p of allPlayers) {
+    p.inviteStatus = (p.isKeyboard || p.id === fromPlayerId) ? 'accepted' : 'pending';
+  }
+
+  // Solo host flow: if there are no other phones to invite, skip confirm screen
+  // and open setup directly so the single player can start right from their controller.
+  if (fromPlayerId && otherPhones.length === 0) {
+    audioManager.playClick();
+    openSetupScreen();
+    return;
   }
 
   audioManager.playInvite();
@@ -1213,6 +1223,10 @@ connMgr.on('client-message', ({ id, data }) => {
       break;
     case 'invite_response':
       player.inviteStatus = data.accepted ? 'accepted' : 'declined';
+      if (currentScreen === 'confirm' && data.accepted && playerMgr.getAll().length === 1) {
+        openSetupScreen();
+        break;
+      }
       broadcastPlatformState();
       break;
     case 'player_ready':
@@ -1249,7 +1263,7 @@ connMgr.on('client-message', ({ id, data }) => {
         connMgr.sendTo(id, { type: 'error', message: 'Only Game Master can do that' });
         return;
       }
-      if (data.command === 'select_game') selectGameAndInvite(data.gameId);
+      if (data.command === 'select_game') selectGameAndInvite(data.gameId, { fromPlayerId: id });
       if (data.command === 'confirm_proceed') openSetupScreen();
       if (data.command === 'configure_game') {
         pendingSettings = { ...pendingSettings, ...(data.settings || {}) };
@@ -1344,7 +1358,10 @@ document.querySelectorAll('[data-settab]').forEach(b => {
 // Game Launch Dialog
 $('btn-launch-x').onclick = () => setScreen('console');
 $('scr-launch').onclick = e => { if (e.target === $('scr-launch')) setScreen('console'); };
-$('btn-launch-solo').onclick = () => { joinKeyboardPlayer(); openSetupScreen(); };
+$('btn-launch-solo').onclick = () => {
+  if (playerMgr.getConnected().length === 0) joinKeyboardPlayer();
+  openSetupScreen();
+};
 $('btn-launch-local').onclick = () => { setScreen('console'); setNav('multiplayer'); setMpSubTab('local'); };
 $('btn-launch-online').onclick = () => selectGameAndInvite(selectedGameId);
 
