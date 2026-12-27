@@ -102,7 +102,10 @@ export default class TurboRaceController {
     this._tiltWatchTimer = null;
     this._onOrientChange = null;
     this.lastSent = 0;
+    this._lastDiscreteKey = '';
+    this._lastPayloadKey = '';
     this.pendTimer = null;
+    this._onVisBlur = null;
     this.isEditing = false;
     this.ready = Boolean(api.player?.ready);
 
@@ -264,8 +267,18 @@ export default class TurboRaceController {
     this._initGarage3D();
     this._renderGarage();
 
-    this.api.sendConfig({ carCfg: this.carCfg });
-    this._hbIv = setInterval(() => this.api.sendInput(this._buildPayload()), 200);
+    this.api.sendConfig({ carCfg: this.carCfg, lefty: Boolean(this.prefs.lefty) });
+    this._hbIv = setInterval(() => this._sendNow(this._buildPayload(), true), 250);
+    this._onVisBlur = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') return;
+      this.held = {};
+      this.steer = 0;
+      this._tiltSmoothed = 0;
+      this._qa('.trc-b').forEach(b => b.classList.remove('on'));
+      this._sendNow(this._buildPayload(), true);
+    };
+    if (typeof window !== 'undefined') window.addEventListener('blur', this._onVisBlur);
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this._onVisBlur);
   }
 
   _q(sel) { return this.root ? this.root.querySelector(sel) : null; }
@@ -316,22 +329,33 @@ export default class TurboRaceController {
     };
   }
 
-  _scheduleSend() {
+  _sendNow(payload, force = false) {
+    const pKey = `${payload.s}|${payload.g ? 1 : 0}${payload.b ? 1 : 0}${payload.n ? 1 : 0}${payload.d ? 1 : 0}${payload.eb ? 1 : 0}|${payload.gear}`;
+    const dKey = `${payload.g ? 1 : 0}${payload.b ? 1 : 0}${payload.n ? 1 : 0}${payload.d ? 1 : 0}${payload.eb ? 1 : 0}|${payload.gear}`;
+    if (!force && pKey === this._lastPayloadKey) return;
+    this._lastPayloadKey = pKey;
+    this._lastDiscreteKey = dKey;
+    this.lastSent = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this.api.sendInput(payload);
+  }
+
+  _scheduleSend(forceImmediate = false) {
     const k = Object.values(this.held);
     this._qa('.trc-b').forEach(b => b.classList.toggle('on', k.includes(b.dataset.k)));
-    const now = performance.now();
+    const payload = this._buildPayload();
+    const dKey = `${payload.g ? 1 : 0}${payload.b ? 1 : 0}${payload.n ? 1 : 0}${payload.d ? 1 : 0}${payload.eb ? 1 : 0}|${payload.gear}`;
+    const discreteChanged = dKey !== this._lastDiscreteKey;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const elapsed = now - this.lastSent;
-    if (elapsed >= 30) {
+    if (forceImmediate || discreteChanged || elapsed >= 16) {
       clearTimeout(this.pendTimer);
       this.pendTimer = null;
-      this.lastSent = now;
-      this.api.sendInput(this._buildPayload());
+      this._sendNow(payload, forceImmediate);
     } else if (!this.pendTimer) {
       this.pendTimer = setTimeout(() => {
         this.pendTimer = null;
-        this.lastSent = performance.now();
-        this.api.sendInput(this._buildPayload());
-      }, 30 - elapsed);
+        this._sendNow(this._buildPayload(), false);
+      }, 16 - elapsed);
     }
   }
 
@@ -742,6 +766,7 @@ export default class TurboRaceController {
       this.prefs.lefty = !this.prefs.lefty;
       storage.set('tr_ctrl_prefs', this.prefs);
       this._applyPrefs();
+      this.api.sendConfig({ lefty: Boolean(this.prefs.lefty) });
     };
   }
 
@@ -918,10 +943,14 @@ export default class TurboRaceController {
 
   destroy() {
     clearInterval(this._hbIv);
-    cancelAnimationFrame(this._raf);
+    if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this._raf);
     clearTimeout(this.pendTimer);
     clearTimeout(this._tiltWatchTimer);
     if (this._onOrient && typeof window !== 'undefined') window.removeEventListener('deviceorientation', this._onOrient);
+    if (this._onVisBlur) {
+      if (typeof window !== 'undefined') window.removeEventListener('blur', this._onVisBlur);
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this._onVisBlur);
+    }
     if (this._onOrientChange && typeof window !== 'undefined') {
       window.removeEventListener('orientationchange', this._onOrientChange);
       try { screen.orientation?.removeEventListener?.('change', this._onOrientChange); } catch {}

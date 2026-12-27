@@ -203,7 +203,9 @@ export default class TurboRaceGame extends BaseGame {
         gear: 'D', displayGear: '1', rpm: 900, ebrake: false,
         hudKmh: 0, hudRpm: 900, hudNitro: 100, hudHull: 100,
         powerup: null, surgeTimer: 0, shieldTimer: 0,
-        hornTimer: 0, inPit: false
+        hornTimer: 0, inPit: false,
+        lefty: Boolean(p.gameData?.lefty),
+        _lastTelKey: '', _lastTelAt: 0
       };
       this._placeCar(car, idx);
       this.cars.push(car);
@@ -270,20 +272,25 @@ export default class TurboRaceGame extends BaseGame {
     }
   }
 
+  handleConfig(playerId, config) {
+    const c = this.cars.find(x => x.id === playerId);
+    if (!c || !config || typeof config !== 'object') return;
+    if ('lefty' in config) c.lefty = Boolean(config.lefty);
+  }
+
   handleInput(playerId, input) {
     const c = this.cars.find(x => x.id === playerId);
     if (!c || !input) return;
     if (input.gear && ['P', 'R', 'N', 'D', '1', '2', '3', '4', '5', '6'].includes(String(input.gear))) {
       c.gear = String(input.gear);
     }
-    c.inp = {
-      s: Math.max(-1, Math.min(1, Number(input.s) || 0)),
-      g: Boolean(input.g),
-      b: Boolean(input.b),
-      n: Boolean(input.n),
-      d: Boolean(input.d),
-      eb: Boolean(input.eb)
-    };
+    const inp = c.inp || (c.inp = { s: 0, g: false, b: false, n: false, d: false, eb: false });
+    inp.s = Math.max(-1, Math.min(1, Number(input.s) || 0));
+    inp.g = Boolean(input.g);
+    inp.b = Boolean(input.b);
+    inp.n = Boolean(input.n);
+    inp.d = Boolean(input.d);
+    inp.eb = Boolean(input.eb);
   }
 
   _buildPerkMesh(kind) {
@@ -973,35 +980,43 @@ export default class TurboRaceGame extends BaseGame {
       return;
     }
 
-    // 25 Hz lightweight telemetry for silky-smooth smartphone speedometer sync
-    if (now - this.lastTel >= 40) {
+    // ~30 Hz dirty-checked, backpressure-safe telemetry so steering stays instant
+    if (now - this.lastTel >= 33) {
       this.lastTel = now;
       const total = this.cars.length;
       for (const c of this.cars) {
         const rank = 1 + this.cars.filter(o => o !== c && this._better(o, c)).length;
-        const spdVal = Number.isFinite(c.hudKmh) ? c.hudKmh : Math.abs(c.v) * 3;
-        const rpmVal = Number.isFinite(c.hudRpm) ? c.hudRpm : c.rpm;
-        const nitroVal = Number.isFinite(c.hudNitro) ? c.hudNitro : c.boost;
+        const spdVal = Math.round(Number.isFinite(c.hudKmh) ? c.hudKmh : Math.abs(c.v) * 3);
+        const rpmVal = Math.round(Number.isFinite(c.hudRpm) ? c.hudRpm : c.rpm);
+        const nitroVal = Math.round(Number.isFinite(c.hudNitro) ? c.hudNitro : c.boost);
+        const dmgVal = Math.round(c.damage || 0);
+        const lapVal = Math.min(laps, Math.max(1, c.curLap));
+        const wrecked = c.wreckTimer > 0;
+        const shielded = c.shieldTimer > 0 || c.recoverShieldTimer > 0;
+        const telKey = `${spdVal}|${Math.round(rpmVal / 25)}|${c.gear}|${c.displayGear}|${c.ebrake ? 1 : 0}|${c.powerup || ''}|${rank}|${lapVal}|${nitroVal}|${dmgVal}|${wrecked ? 1 : 0}|${shielded ? 1 : 0}|${this.state}`;
+        if (telKey === c._lastTelKey && now - (c._lastTelAt || 0) < 250) continue;
+        c._lastTelKey = telKey;
+        c._lastTelAt = now;
         this.ctx.sendToPlayer(c.id, {
           type: 'game_tel',
           tel: {
-            spd: Math.round(spdVal),
-            rpm: Math.round(rpmVal),
+            spd: spdVal,
+            rpm: rpmVal,
             gear: c.gear,
             displayGear: c.displayGear,
             ebrake: c.ebrake,
             powerup: c.powerup,
             rank,
             total,
-            lap: Math.min(laps, Math.max(1, c.curLap)),
+            lap: lapVal,
             laps,
-            nitro: Math.round(nitroVal),
-            damage: Math.round(c.damage || 0),
-            wrecked: c.wreckTimer > 0,
-            shielded: c.shieldTimer > 0 || c.recoverShieldTimer > 0,
+            nitro: nitroVal,
+            damage: dmgVal,
+            wrecked,
+            shielded,
             state: this.state
           }
-        });
+        }, true);
       }
     }
   }
@@ -1221,16 +1236,26 @@ export default class TurboRaceGame extends BaseGame {
   }
 
   _cockpit(g, c, [x, y, w, h]) {
-    // First-person cockpit: windshield frame, rear-view mirror, sculpted dash
-    // with ambient light strip, twin analogue dials and a steering wheel that
-    // turns with the input. Drawn in 2D over the real 3D road view.
+    // Separate FPV cockpit: windshield frame, rear-view mirror, sculpted carbon dash,
+    // steering wheel WITH gloved driver hands on the user's controller side, and the
+    // dedicated FPV telemetry dashboard on the opposite side (zero overlapping dashes!).
     const accent = c.color || '#38bdf8';
     const cx = x + w / 2;
-    const R = Math.max(26, Math.min(w * 0.21, h * 0.34)); // steering wheel radius
-    const wheelTop = y + h - R * 0.76;
+    const wheelOnRight = Boolean(c.lefty);
+    const wheelCx = x + w * (wheelOnRight ? 0.73 : 0.27);
+    const dashCx = x + w * (wheelOnRight ? 0.27 : 0.73);
+    const halfW = w * 0.46;
+    const R = Math.max(22, Math.min(halfW * 0.24, h * 0.19, 132)); // steering wheel radius
+    const wheelTop = y + h - R * 1.62;
     const wheelCy = wheelTop + R;
-    const dashCenterY = wheelTop - R * 0.30;
-    const dashSideY = wheelTop - R * 0.02;
+    const dashCenterY = wheelTop - R * 0.24;
+    const dashSideY = wheelTop - R * 0.04;
+    const rpmRaw = Number.isFinite(c.hudRpm) ? c.hudRpm : (c.rpm || 900);
+    const rpmNorm = Math.max(0, Math.min(1, (rpmRaw - 900) / 7100));
+    const kmhRaw = Number.isFinite(c.hudKmh) ? c.hudKmh : Math.abs(c.v) * 3;
+    const nitroRaw = Number.isFinite(c.hudNitro) ? c.hudNitro : (c.boost || 0);
+    const hullRaw = Number.isFinite(c.hudHull) ? c.hudHull : Math.max(0, 100 - (c.damage || 0));
+    const boosting = Boolean(c.inp && c.inp.n && c.inp.g) && (c.boost || 0) > 0;
 
     g.save();
     g.beginPath(); g.rect(x, y, w, h); g.clip();
@@ -1253,8 +1278,8 @@ export default class TurboRaceGame extends BaseGame {
     g.fillRect(x, y + roofH - 1.5, w, 1.5);
 
     // Rear-view mirror hanging from the header
-    const mw = Math.min(w * 0.20, R * 1.05);
-    const mh = Math.max(12, Math.min(w * 0.042, R * 0.24));
+    const mw = Math.min(w * 0.20, R * 1.15);
+    const mh = Math.max(12, Math.min(w * 0.042, R * 0.26));
     const mx = cx - mw / 2;
     const my = y + roofH + Math.max(4, h * 0.012);
     g.fillStyle = 'rgba(0,0,0,0.35)';
@@ -1308,8 +1333,8 @@ export default class TurboRaceGame extends BaseGame {
     g.lineTo(x + w, y + h); g.lineTo(x, y + h); g.closePath();
     const dg = g.createLinearGradient(0, dashCenterY, 0, y + h);
     dg.addColorStop(0, '#1d283c');
-    dg.addColorStop(0.10, '#121a2a');
-    dg.addColorStop(0.32, '#080c16');
+    dg.addColorStop(0.12, '#121a2a');
+    dg.addColorStop(0.36, '#080c16');
     dg.addColorStop(1, '#03050a');
     g.fillStyle = dg; g.fill();
     if (carbonPat) {
@@ -1319,7 +1344,6 @@ export default class TurboRaceGame extends BaseGame {
       g.fill();
       g.restore();
     }
-    // Fine Alcantara stitch line tracing the upper dash brow
     if (typeof g.setLineDash === 'function') {
       g.save();
       g.setLineDash([Math.max(3, R * 0.045), Math.max(3, R * 0.04)]);
@@ -1333,12 +1357,10 @@ export default class TurboRaceGame extends BaseGame {
       g.restore();
     }
 
-    // Top-edge sheen (road light rolling over the dash)
+    // Top-edge sheen + ambient accent light strip
     g.save();
     g.strokeStyle = 'rgba(186,222,255,0.42)'; g.lineWidth = Math.max(1.5, R * 0.03);
     g.beginPath(); dashTopCurve(); g.stroke();
-
-    // Ambient accent light strip in the car's paint colour
     const drawAmbient = (yy, lw, alpha) => {
       const amb = g.createLinearGradient(x, 0, x + w, 0);
       amb.addColorStop(0, this._rgba(accent, 0));
@@ -1358,96 +1380,111 @@ export default class TurboRaceGame extends BaseGame {
     drawAmbient(ambY, Math.max(2, R * 0.035), 1);
     g.restore();
 
-    // Side air vents with chrome rings and slats
+    // Subtle driver-side steering column shroud behind wheel
+    const colW = R * 0.72;
+    const colH = R * 1.15;
+    this._rr(g, wheelCx - colW / 2, wheelCy - R * 0.15, colW, colH, R * 0.16);
+    g.fillStyle = '#070b14'; g.fill();
+    g.strokeStyle = 'rgba(148,163,184,0.18)'; g.lineWidth = 1; g.stroke();
+
+    // Outer air vents near the left/right edges (never behind wheel or dash)
     for (const sgn of [-1, 1]) {
-      const vx = cx + sgn * Math.min(w * 0.34, R * 2.0);
-      const vy = dashCenterY + R * 0.36;
-      const vw = R * 0.62, vh = R * 0.30;
-      if (vx - vw / 2 < x + 10 || vx + vw / 2 > x + w - 10) continue;
-      this._rr(g, vx - vw / 2, vy, vw, vh, vh * 0.4);
+      const vw = R * 0.44, vh = R * 0.24;
+      const vx = sgn < 0 ? x + Math.max(12, w * 0.03) : x + w - Math.max(12, w * 0.03) - vw;
+      const vy = dashSideY + R * 0.22;
+      if (Math.abs(vx + vw / 2 - wheelCx) < R * 1.2 || Math.abs(vx + vw / 2 - dashCx) < R * 1.4) continue;
+      this._rr(g, vx, vy, vw, vh, vh * 0.4);
       g.fillStyle = '#04070e'; g.fill();
-      g.strokeStyle = 'rgba(148,163,184,0.45)'; g.lineWidth = Math.max(1, R * 0.03); g.stroke();
-      g.fillStyle = 'rgba(148,163,184,0.35)';
-      for (let k = 0; k < 3; k++) g.fillRect(vx - vw * 0.36, vy + vh * (0.28 + k * 0.2), vw * 0.72, Math.max(1, vh * 0.07));
+      g.strokeStyle = 'rgba(148,163,184,0.4)'; g.lineWidth = Math.max(1, R * 0.025); g.stroke();
+      g.fillStyle = 'rgba(148,163,184,0.32)';
+      for (let k = 0; k < 3; k++) g.fillRect(vx + vw * 0.14, vy + vh * (0.28 + k * 0.2), vw * 0.72, Math.max(1, vh * 0.07));
     }
 
-    // --- Instrument binnacle hood ---
-    const binW = R * 2.06, binH = R * 0.98;
-    const binX = cx - binW / 2, binY = wheelTop - R * 0.68;
-    this._rr(g, binX + R * 0.03, binY + R * 0.05, binW, binH, R * 0.30);
-    g.fillStyle = 'rgba(0,0,0,0.45)'; g.fill();
-    this._rr(g, binX, binY, binW, binH, R * 0.30);
-    const bng = g.createLinearGradient(0, binY, 0, binY + binH);
-    bng.addColorStop(0, '#243149'); bng.addColorStop(0.18, '#0d1422'); bng.addColorStop(1, '#04070d');
-    g.fillStyle = bng; g.fill();
-    g.strokeStyle = 'rgba(186,222,255,0.32)'; g.lineWidth = Math.max(1.2, R * 0.022);
-    g.stroke();
-
-    // Twin analogue dials inside the binnacle
-    const dialR = R * 0.27;
-    const dialY = binY + R * 0.47;
-    const rpmNorm = Math.max(0, Math.min(1, (((Number.isFinite(c.hudRpm) ? c.hudRpm : c.rpm) || 900) - 900) / 7100));
-    const kmh = Number.isFinite(c.hudKmh) ? c.hudKmh : Math.abs(c.v) * 3;
-    const speedNorm = Math.max(0, Math.min(1, kmh / 240));
-    const drawDial = (dcx, frac, isTach) => {
-      const bez = g.createLinearGradient(dcx - dialR, dialY - dialR, dcx + dialR, dialY + dialR);
-      bez.addColorStop(0, '#cbd5e1'); bez.addColorStop(0.45, '#475569'); bez.addColorStop(1, '#0f172a');
-      g.fillStyle = bez; g.beginPath(); g.arc(dcx, dialY, dialR, 0, Math.PI * 2); g.fill();
-      const face = g.createRadialGradient(dcx - dialR * 0.25, dialY - dialR * 0.35, dialR * 0.1, dcx, dialY, dialR);
-      face.addColorStop(0, '#1c2a44'); face.addColorStop(0.65, '#0a1120'); face.addColorStop(1, '#04070d');
-      g.fillStyle = face; g.beginPath(); g.arc(dcx, dialY, dialR * 0.86, 0, Math.PI * 2); g.fill();
-      const a0 = Math.PI * 0.78, sw = Math.PI * 1.44;
-      g.lineCap = 'round';
-      for (let k = 0; k <= 8; k++) {
-        const ta = a0 + sw * (k / 8);
-        const major = k % 2 === 0;
-        g.strokeStyle = isTach && k >= 7 ? 'rgba(248,113,113,0.95)' : 'rgba(226,232,240,0.72)';
-        g.lineWidth = Math.max(1, dialR * (major ? 0.07 : 0.04));
-        g.beginPath();
-        g.moveTo(dcx + Math.cos(ta) * dialR * (major ? 0.58 : 0.64), dialY + Math.sin(ta) * dialR * (major ? 0.58 : 0.64));
-        g.lineTo(dcx + Math.cos(ta) * dialR * 0.76, dialY + Math.sin(ta) * dialR * 0.76);
-        g.stroke();
-      }
-      if (isTach) {
-        g.strokeStyle = 'rgba(239,68,68,0.85)'; g.lineWidth = Math.max(1.5, dialR * 0.085);
-        g.beginPath(); g.arc(dcx, dialY, dialR * 0.80, a0 + sw * 0.8, a0 + sw); g.stroke();
-      }
-      // needle
-      const na = a0 + sw * frac;
-      g.strokeStyle = isTach ? '#fb923c' : '#f8fafc'; g.lineWidth = Math.max(1.5, dialR * 0.075); g.lineCap = 'round';
-      g.beginPath();
-      g.moveTo(dcx - Math.cos(na) * dialR * 0.16, dialY - Math.sin(na) * dialR * 0.16);
-      g.lineTo(dcx + Math.cos(na) * dialR * 0.66, dialY + Math.sin(na) * dialR * 0.66);
-      g.stroke();
-      g.fillStyle = '#0f172a'; g.beginPath(); g.arc(dcx, dialY, dialR * 0.14, 0, Math.PI * 2); g.fill();
-      g.fillStyle = accent; g.beginPath(); g.arc(dcx, dialY, dialR * 0.065, 0, Math.PI * 2); g.fill();
-      // glass reflection
-      g.save();
-      g.beginPath(); g.arc(dcx, dialY, dialR * 0.86, 0, Math.PI * 2); g.clip();
-      const gl = g.createLinearGradient(dcx, dialY - dialR, dcx, dialY + dialR * 0.1);
-      gl.addColorStop(0, 'rgba(255,255,255,0.26)'); gl.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = gl;
-      g.beginPath(); g.ellipse(dcx - dialR * 0.15, dialY - dialR * 0.5, dialR * 0.62, dialR * 0.36, -0.25, 0, Math.PI * 2); g.fill();
-      g.restore();
-      // digital readout
-      g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-      g.font = `700 ${Math.round(dialR * 0.36)}px "Play", "Segoe UI", system-ui, sans-serif`;
-      g.fillStyle = isTach ? '#fde047' : '#f8fafc';
-      g.fillText(isTach ? (c.displayGear || 'D') : String(Math.round(kmh)), dcx, dialY + dialR * 0.62);
-      g.font = `700 ${Math.round(dialR * 0.17)}px "Rajdhani", "Segoe UI", system-ui, sans-serif`;
-      g.fillStyle = isTach ? '#94a3b8' : '#7dd3fc';
-      g.fillText(isTach ? 'RPM x1000' : 'KM/H', dcx, dialY + dialR * 0.82);
-    };
-    drawDial(cx - R * 0.46, rpmNorm, true);
-    drawDial(cx + R * 0.46, speedNorm, false);
-
-    // --- Steering wheel (turns with the steering input) ---
+    // --- Steering wheel WITH GLOVED HANDS (placed on user's controller steering side!) ---
     const steer = (c.steerVis || 0) * 0.82;
+    const cosS = Math.cos(steer);
+    const sinS = Math.sin(steer);
+    const gripL = { x: wheelCx - cosS * R, y: wheelCy - sinS * R };
+    const gripR = { x: wheelCx + cosS * R, y: wheelCy + sinS * R };
+
+    // Helper: driver forearm + sleeve extending smoothly to the rotated grip
+    const drawArmBehind = (grip, sideSign) => {
+      const shX = wheelCx + sideSign * R * 1.08;
+      const shY = y + h + R * 0.48;
+      const armW = Math.max(10, R * 0.36);
+      const sleeveG = g.createLinearGradient(shX, shY, grip.x, grip.y);
+      sleeveG.addColorStop(0, '#090e1a');
+      sleeveG.addColorStop(0.55, '#172033');
+      sleeveG.addColorStop(1, '#263248');
+      g.save();
+      g.lineCap = 'round';
+      g.strokeStyle = '#050811';
+      g.lineWidth = armW + 4;
+      g.beginPath(); g.moveTo(shX, shY); g.lineTo(grip.x - sideSign * R * 0.04, grip.y + R * 0.08); g.stroke();
+      g.strokeStyle = sleeveG;
+      g.lineWidth = armW;
+      g.beginPath(); g.moveTo(shX, shY); g.lineTo(grip.x - sideSign * R * 0.04, grip.y + R * 0.08); g.stroke();
+      // Player color racing stripe along outer forearm sleeve
+      g.strokeStyle = this._rgba(accent, 0.85);
+      g.lineWidth = Math.max(2, armW * 0.16);
+      g.beginPath();
+      g.moveTo(shX + sideSign * armW * 0.25, shY);
+      g.lineTo(grip.x + sideSign * armW * 0.14, grip.y + R * 0.18);
+      g.stroke();
+      // Wrapped fingers tucked behind the wheel rim
+      g.translate(grip.x, grip.y);
+      g.rotate(steer);
+      g.fillStyle = '#0b1020';
+      this._rr(g, -sideSign * R * 0.06 - R * 0.11, -R * 0.20, R * 0.22, R * 0.40, R * 0.09);
+      g.fill();
+      g.restore();
+    };
+
+    const drawGloveFront = (grip, sideSign) => {
+      g.save();
+      g.translate(grip.x, grip.y);
+      g.rotate(steer);
+      const gw = R * 0.24;
+      const gh = R * 0.42;
+      // Cuff band in player color
+      g.fillStyle = accent;
+      this._rr(g, -gw * 0.56, gh * 0.22, gw * 1.12, gh * 0.22, R * 0.05);
+      g.fill();
+      // Main leather racing glove gripping outer rim
+      const glG = g.createLinearGradient(-gw / 2, -gh / 2, gw / 2, gh / 2);
+      glG.addColorStop(0, '#334155');
+      glG.addColorStop(0.45, '#1e293b');
+      glG.addColorStop(1, '#0b1120');
+      g.fillStyle = glG;
+      this._rr(g, -gw / 2, -gh * 0.42, gw, gh * 0.72, R * 0.10);
+      g.fill();
+      g.strokeStyle = 'rgba(226,232,240,0.28)';
+      g.lineWidth = Math.max(1, R * 0.02);
+      g.stroke();
+      // Knuckle guard ridge
+      g.fillStyle = 'rgba(148,163,184,0.34)';
+      this._rr(g, -gw * 0.36, -gh * 0.26, gw * 0.72, gh * 0.14, R * 0.04);
+      g.fill();
+      // Thumb wrapped inward over wheel spoke
+      g.fillStyle = '#273449';
+      this._rr(g, sideSign < 0 ? gw * 0.12 : -gw * 0.68, -gh * 0.10, gw * 0.56, gh * 0.22, R * 0.07);
+      g.fill();
+      g.strokeStyle = 'rgba(148,163,184,0.25)';
+      g.lineWidth = Math.max(0.8, R * 0.015);
+      g.stroke();
+      g.restore();
+    };
+
+    // 1. Forearms & back fingers behind wheel rim
+    drawArmBehind(gripL, -1);
+    drawArmBehind(gripR, 1);
+
+    // 2. Rotated GT steering wheel
     g.save();
-    g.translate(cx, wheelCy);
+    g.translate(wheelCx, wheelCy);
     g.rotate(steer);
 
-    const rimW = R * 0.13;
+    const rimW = R * 0.135;
     g.lineCap = 'round';
     const spokeG = g.createLinearGradient(0, -R, 0, R);
     spokeG.addColorStop(0, '#3a4860'); spokeG.addColorStop(0.5, '#1a2334'); spokeG.addColorStop(1, '#0a0f1a');
@@ -1467,14 +1504,12 @@ export default class TurboRaceGame extends BaseGame {
     rimG.addColorStop(0, '#44526b'); rimG.addColorStop(0.28, '#202b3e'); rimG.addColorStop(1, '#0a0f1a');
     g.strokeStyle = rimG; g.lineWidth = rimW;
     g.beginPath(); g.arc(0, 0, R, 0, Math.PI * 2); g.stroke();
-    // top rim highlight
     g.strokeStyle = 'rgba(186,222,255,0.42)'; g.lineWidth = Math.max(1.2, R * 0.028);
     g.beginPath(); g.arc(0, 0, R + rimW * 0.30, Math.PI * 1.08, Math.PI * 1.92); g.stroke();
-    // 12 o'clock marker in the car's paint colour
     g.strokeStyle = accent; g.lineWidth = rimW * 0.34;
     g.beginPath(); g.arc(0, 0, R, -Math.PI * 0.5 - 0.09, -Math.PI * 0.5 + 0.09); g.stroke();
 
-    // hub + carbon plate + shift LEDs + GT buttons + horn pad roundel
+    // hub + carbon plate + shift LEDs + GT thumb buttons + horn roundel
     const hubW = R * 0.66, hubH = R * 0.44;
     this._rr(g, -hubW / 2, -hubH / 2, hubW, hubH, hubH * 0.32);
     const hg = g.createLinearGradient(0, -hubH / 2, 0, hubH / 2);
@@ -1488,7 +1523,6 @@ export default class TurboRaceGame extends BaseGame {
       g.restore();
     }
     g.strokeStyle = 'rgba(186,222,255,0.34)'; g.lineWidth = Math.max(1, R * 0.02); g.stroke();
-    // Steering wheel top shift-LED brow
     for (let li = 0; li < 7; li++) {
       const lit = rpmNorm >= (li + 1) / 7 - 0.08;
       g.fillStyle = lit ? (li >= 5 ? '#ef4444' : li >= 3 ? '#facc15' : '#22c55e') : 'rgba(255,255,255,0.14)';
@@ -1496,7 +1530,6 @@ export default class TurboRaceGame extends BaseGame {
       g.arc((li - 3) * (hubW * 0.115), -hubH * 0.31, Math.max(1.8, R * 0.025), 0, Math.PI * 2);
       g.fill();
     }
-    // Left / right tactile GT thumb buttons
     const btnCols = [['#22c55e', '#38bdf8'], ['#facc15', '#ef4444']];
     for (let side = 0; side < 2; side++) {
       const bx = (side === 0 ? -1 : 1) * hubW * 0.32;
@@ -1515,6 +1548,32 @@ export default class TurboRaceGame extends BaseGame {
     g.beginPath(); g.arc(0, hubH * 0.08, R * 0.032, 0, Math.PI * 2); g.fill();
     g.restore();
 
+    // 3. Racing gloves & thumbs wrapped over front of steering rim
+    drawGloveFront(gripL, -1);
+    drawGloveFront(gripR, 1);
+
+    // --- Separate FPV telemetry dashboard mounted on the OPPOSITE side of the steering wheel ---
+    const isSolo = this.cars.length === 1;
+    const tier = (isSolo && w >= 620 && h >= 380) ? 'full' : (w >= 420 && h >= 280) ? 'medium' : 'compact';
+    const baseU = Math.max(4.5, Math.min(w / (tier === 'full' ? 54 : tier === 'medium' ? 46 : 36), h / (tier === 'full' ? 32 : 26)));
+    const dashMaxW = Math.max(100, w * 0.44 - Math.max(8, baseU * 0.8));
+    if (dashMaxW >= 165) {
+      const uDash = Math.max(4.8, Math.min(baseU, dashMaxW / (tier === 'full' ? 27.5 : 24.0)));
+      this._drawRealisticDashPod(g, c, x, y, w, h, uDash, tier, accent, nitroRaw, kmhRaw, rpmNorm, hullRaw, boosting, {
+        cx: dashCx,
+        maxW: dashMaxW,
+        bottomPad: Math.max(6, Math.min(14, h * 0.024))
+      });
+    } else {
+      const barH = Math.max(24, Math.min(34, h * 0.15));
+      const hbH = Math.max(9, Math.min(13, h * 0.055));
+      const bW = Math.min(dashMaxW, 210);
+      const bX = dashCx - bW / 2;
+      const hbY = y + h - hbH - Math.max(5, h * 0.02);
+      const bY = hbY - barH - 4;
+      this._drawCompactDashBar(g, c, bX, bY, bW, barH, hbY, hbH, accent, nitroRaw, kmhRaw, hullRaw, boosting);
+    }
+
     // soft edge vignette so the cockpit blends into split-screen borders
     const edge = g.createLinearGradient(x, 0, x + w, 0);
     edge.addColorStop(0, 'rgba(0,0,0,0.35)'); edge.addColorStop(0.06, 'rgba(0,0,0,0)');
@@ -1522,6 +1581,45 @@ export default class TurboRaceGame extends BaseGame {
     g.fillStyle = edge; g.fillRect(x, y, w, h);
 
     g.restore();
+  }
+
+  _drawCompactDashBar(g, c, bX, bY, bW, barH, hbY, hbH, accent, nitroPct, kmh, hullPct, boosting) {
+    const nVal = Math.max(0, Math.min(100, Math.round(nitroPct)));
+    const hVal = Math.max(0, Math.min(100, Math.round(hullPct)));
+    this._glass(g, bX, bY, bW, barH, barH * 0.35, boosting ? '#f97316' : accent);
+    const nw = bW * 0.34;
+    this._bar(g, bX + 8, bY + barH * 0.32, nw, barH * 0.36, nVal / 100, boosting ? '#fde047' : '#22c55e', '#4ade80', false);
+    g.textAlign = 'left';
+    g.font = `700 ${Math.max(8, Math.round(barH * 0.28))}px "Rajdhani", system-ui, sans-serif`;
+    g.fillStyle = c.inPit ? '#67e8f9' : '#cbd5e1';
+    g.fillText(`${c.inPit ? 'PIT' : 'N'} ${nVal}%`, bX + 10, bY + barH * 0.24);
+    g.textAlign = 'center';
+    g.font = `700 ${Math.max(11, Math.round(barH * 0.58))}px "Play", system-ui, sans-serif`;
+    g.fillStyle = '#fde047';
+    g.fillText(c.displayGear || 'D', bX + bW * 0.54, bY + barH * 0.72);
+    g.textAlign = 'right';
+    g.font = `700 ${Math.max(11, Math.round(barH * 0.56))}px "Play", system-ui, sans-serif`;
+    g.fillStyle = '#f8fafc';
+    g.fillText(`${Math.round(kmh)}`, bX + bW - 30, bY + barH * 0.68);
+    g.font = `700 ${Math.max(8, Math.round(barH * 0.32))}px "Rajdhani", system-ui, sans-serif`;
+    g.fillStyle = '#7dd3fc';
+    g.fillText('KPH', bX + bW - 8, bY + barH * 0.66);
+    const hullC1 = hVal > 55 ? '#16a34a' : hVal > 25 ? '#d97706' : '#dc2626';
+    const hullC2 = hVal > 55 ? '#86efac' : hVal > 25 ? '#fde047' : '#fca5a5';
+    this._glass(g, bX, hbY, bW, hbH, hbH / 2, hullC2);
+    this._bar(g, bX + hbH * 1.15, hbY + 2, bW - hbH * 1.45, hbH - 4, hVal / 100, hullC1, hullC2, false);
+    g.fillStyle = hullC1;
+    g.beginPath(); g.arc(bX + hbH * 0.56, hbY + hbH * 0.5, hbH * 0.42, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#fff';
+    g.fillRect(bX + hbH * 0.49, hbY + hbH * 0.28, hbH * 0.14, hbH * 0.44);
+    g.fillRect(bX + hbH * 0.34, hbY + hbH * 0.43, hbH * 0.44, hbH * 0.14);
+    if (c.powerup) {
+      const pf = Math.max(8, Math.round(barH * 0.34));
+      g.textAlign = 'center';
+      g.font = `700 ${pf}px "Rajdhani", system-ui, sans-serif`;
+      g.fillStyle = '#facc15';
+      g.fillText(`PWR: ${c.powerup.toUpperCase()}`, bX + bW / 2, bY - 4);
+    }
   }
 
   _getCarbonPattern(g) {
@@ -1554,14 +1652,16 @@ export default class TurboRaceGame extends BaseGame {
     return this._carbonPat;
   }
 
-  _drawRealisticDashPod(g, c, x, y, w, h, u, tier, accent, nitroPct, kmh, rpmNorm, hullPct, boosting) {
-    // Sculpted GT/F1 Carbon-Fiber Twin-Pod Telemetry Dashboard (matching reference!)
+  _drawRealisticDashPod(g, c, x, y, w, h, u, tier, accent, nitroPct, kmh, rpmNorm, hullPct, boosting, opts = null) {
+    // Sculpted GT/F1 Carbon-Fiber Twin-Pod Telemetry Dashboard (default center OR separate FPV side anchor)
+    const midX = opts && Number.isFinite(opts.cx) ? opts.cx : x + w / 2;
+    const maxW = opts && Number.isFinite(opts.maxW) ? opts.maxW : w - Math.max(10, u * 1.4);
+    const bottomPad = opts && Number.isFinite(opts.bottomPad) ? opts.bottomPad : Math.max(5, u * 0.55);
     const hullBarH = Math.max(13, u * (tier === 'full' ? 1.55 : 1.4));
     const clH = u * (tier === 'full' ? 8.6 : 7.6);
-    const clW = Math.min(w - Math.max(10, u * 1.4), u * (tier === 'full' ? 27.5 : 24.0));
-    const clX = x + w / 2 - clW / 2;
-    const clY = y + h - clH - hullBarH - Math.max(8, u * 0.95);
-    const midX = x + w / 2;
+    const clW = Math.min(maxW, u * (tier === 'full' ? 27.5 : 24.0));
+    const clX = midX - clW / 2;
+    const clY = y + h - clH - hullBarH - Math.max(8, bottomPad + u * 0.4);
     const podR = clH * 0.49;
     const nCx = clX + podR * 1.02;
     const sCx = clX + clW - podR * 1.02;
@@ -1811,7 +1911,7 @@ export default class TurboRaceGame extends BaseGame {
     // 6. Integrated segmented "+" Chassis Integrity / Hull Bar
     const hbW = Math.min(clW * 0.78, u * 18.0);
     const hbX = midX - hbW / 2;
-    const hbY = y + h - hullBarH - Math.max(5, u * 0.55);
+    const hbY = y + h - hullBarH - bottomPad;
     const hullC1 = hullPct > 55 ? '#16a34a' : hullPct > 25 ? '#d97706' : '#dc2626';
     const hullC2 = hullPct > 55 ? '#86efac' : hullPct > 25 ? '#fde047' : '#fca5a5';
     this._rr(g, hbX, hbY, hbW, hullBarH, hullBarH / 2);
@@ -2129,53 +2229,15 @@ export default class TurboRaceGame extends BaseGame {
     }
 
     if (tier === 'compact') {
-      // ---------- COMPACT 5P–8P / ZOOMED TILE BOTTOM BAR ----------
-      const barH = Math.max(24, Math.min(34, h * 0.15));
-      const hbH = Math.max(9, Math.min(13, h * 0.055));
-      const bW = Math.min(w - pad * 2, 230);
-      const bX = x + w / 2 - bW / 2;
-      const hbY = y + h - hbH - Math.max(4, pad * 0.55);
-      const bY = hbY - barH - 4;
-      this._glass(g, bX, bY, bW, barH, barH * 0.35, boosting ? '#f97316' : accent);
-
-      // Compact nitro bar (left)
-      const nw = bW * 0.34;
-      this._bar(g, bX + 8, bY + barH * 0.32, nw, barH * 0.36, nitroPct / 100, boosting ? '#fde047' : '#22c55e', '#4ade80', false);
-      g.textAlign = 'left';
-      g.font = `700 ${Math.max(8, Math.round(barH * 0.28))}px "Rajdhani", system-ui, sans-serif`;
-      g.fillStyle = c.inPit ? '#67e8f9' : '#cbd5e1';
-      g.fillText(`${c.inPit ? 'PIT' : 'N'} ${nitroPct}%`, bX + 10, bY + barH * 0.24);
-
-      // Compact gear + KPH (right)
-      g.textAlign = 'center';
-      g.font = `700 ${Math.max(11, Math.round(barH * 0.58))}px "Play", system-ui, sans-serif`;
-      g.fillStyle = '#fde047';
-      g.fillText(c.displayGear || 'D', bX + bW * 0.54, bY + barH * 0.72);
-      g.textAlign = 'right';
-      g.font = `700 ${Math.max(11, Math.round(barH * 0.56))}px "Play", system-ui, sans-serif`;
-      g.fillStyle = '#f8fafc';
-      g.fillText(`${kmh}`, bX + bW - 30, bY + barH * 0.68);
-      g.font = `700 ${Math.max(8, Math.round(barH * 0.32))}px "Rajdhani", system-ui, sans-serif`;
-      g.fillStyle = '#7dd3fc';
-      g.fillText('KPH', bX + bW - 8, bY + barH * 0.66);
-
-      // Compact slim green "+" hull bar
-      const hullC1 = hullPct > 55 ? '#16a34a' : hullPct > 25 ? '#d97706' : '#dc2626';
-      const hullC2 = hullPct > 55 ? '#86efac' : hullPct > 25 ? '#fde047' : '#fca5a5';
-      this._glass(g, bX, hbY, bW, hbH, hbH / 2, hullC2);
-      this._bar(g, bX + hbH * 1.15, hbY + 2, bW - hbH * 1.45, hbH - 4, hullPct / 100, hullC1, hullC2, false);
-      g.fillStyle = hullC1;
-      g.beginPath(); g.arc(bX + hbH * 0.56, hbY + hbH * 0.5, hbH * 0.42, 0, Math.PI * 2); g.fill();
-      g.fillStyle = '#fff';
-      g.fillRect(bX + hbH * 0.49, hbY + hbH * 0.28, hbH * 0.14, hbH * 0.44);
-      g.fillRect(bX + hbH * 0.34, hbY + hbH * 0.43, hbH * 0.44, hbH * 0.14);
-
-      if (c.powerup) {
-        const pf = Math.max(8, Math.round(barH * 0.34));
-        g.textAlign = 'center';
-        g.font = `700 ${pf}px "Rajdhani", system-ui, sans-serif`;
-        g.fillStyle = '#facc15';
-        g.fillText(`PWR: ${c.powerup.toUpperCase()}`, x + w / 2, bY - 4);
+      // ---------- COMPACT 5P–8P / ZOOMED TILE BOTTOM BAR (Chase Cam only; FPV draws its own side dash) ----------
+      if (!c.fpv) {
+        const barH = Math.max(24, Math.min(34, h * 0.15));
+        const hbH = Math.max(9, Math.min(13, h * 0.055));
+        const bW = Math.min(w - pad * 2, 230);
+        const bX = x + w / 2 - bW / 2;
+        const hbY = y + h - hbH - Math.max(4, pad * 0.55);
+        const bY = hbY - barH - 4;
+        this._drawCompactDashBar(g, c, bX, bY, bW, barH, hbY, hbH, accent, nitroPct, kmh, hullPct, boosting);
       }
     } else {
       // ---------- FULL (1P ONLY): Single-screen Timing Tower + Minimap + Timing Card ----------
@@ -2266,9 +2328,12 @@ export default class TurboRaceGame extends BaseGame {
         g.fillText(c.fpv ? 'COCKPIT (FPV)' : 'CHASE CAM', rx + rw - u * 0.8, ry + u * 5.55);
       }
 
-      // ---------- BOTTOM-CENTER: REALISTIC CARBON TWIN-POD DASHBOARD ----------
-      // Pass unrounded smooth floats so needles & LED arcs sweep cleanly at full FPS
-      this._drawRealisticDashPod(g, c, x, y, w, h, u, tier, accent, nitroRaw, kmhRaw, rpmNorm, hullRaw, boosting);
+      // ---------- BOTTOM-CENTER: REALISTIC CARBON TWIN-POD DASHBOARD (Chase Cam only!) ----------
+      // In FPV, _cockpit() draws the steering wheel+hands on the controller side and the
+      // separate FPV dashboard on the opposite side — never stack a duplicate center dash!
+      if (!c.fpv) {
+        this._drawRealisticDashPod(g, c, x, y, w, h, u, tier, accent, nitroRaw, kmhRaw, rpmNorm, hullRaw, boosting);
+      }
     }
 
     // ---------- Center status banners ----------

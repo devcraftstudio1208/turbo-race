@@ -167,6 +167,17 @@ function syncUI(msg) {
   }
 }
 
+let lastPongAt = Date.now();
+
+function scheduleRetry() {
+  clearTimeout(retryTimer);
+  const delays = [400, 800, 1500, 2000];
+  const delay = delays[Math.min(retries, delays.length - 1)];
+  retries++;
+  $('c-badge').textContent = 'RECONNECTING...';
+  retryTimer = setTimeout(() => connect(roomCode, true), delay);
+}
+
 function connect(code, isRetry = false) {
   clearTimeout(retryTimer);
   if (!isRetry) { retries = 0; wasOpen = false; }
@@ -177,16 +188,21 @@ function connect(code, isRetry = false) {
   peer = new window.Peer(window.PEER_OPTS || {});
 
   peer.on('open', () => {
-    conn = peer.connect(`turborace-${code}`, { metadata: { cid, profile } });
+    conn = peer.connect(`turborace-${code}`, { metadata: { cid, profile }, reliable: true });
     conn.on('open', () => {
       wasOpen = true;
       retries = 0;
+      lastPongAt = Date.now();
       requestWake();
       tx({ type: 'profile_update', profile });
     });
 
     conn.on('data', d => {
       if (!d || typeof d !== 'object') return;
+      if (d.type === 'pong') {
+        lastPongAt = Date.now();
+        return;
+      }
       if (d.type === 'room_full') {
         wasOpen = false;
         $('c-gm-bar').classList.add('hidden');
@@ -211,9 +227,7 @@ function connect(code, isRetry = false) {
 
     conn.on('close', () => {
       if (wasOpen && retries < 8) {
-        retries++;
-        $('c-badge').textContent = 'RECONNECTING...';
-        retryTimer = setTimeout(() => connect(roomCode, true), 2000);
+        scheduleRetry();
       } else {
         $('c-badge').textContent = 'DISCONNECTED';
         showView('join');
@@ -223,8 +237,7 @@ function connect(code, isRetry = false) {
 
   peer.on('error', e => {
     if (wasOpen && retries < 8) {
-      retries++;
-      retryTimer = setTimeout(() => connect(roomCode, true), 2000);
+      scheduleRetry();
     } else {
       $('c-badge').textContent = e.type === 'peer-unavailable' ? 'NO ROOM' : 'ERROR';
       showView('join');
@@ -267,8 +280,25 @@ $('c-gm-proceed').onclick = () => tx({ type: 'gm_command', command: 'confirm_pro
 $('c-gm-start').onclick = () => tx({ type: 'gm_command', command: 'start_match' });
 $('c-gm-lib').onclick = () => tx({ type: 'gm_command', command: 'return_library' });
 
-// Heartbeat
-setInterval(() => { if (conn && conn.open) tx({ type: 'ping', t: Date.now() }); }, 3000);
+// Heartbeat + fast tab-resume recovery
+setInterval(() => {
+  if (conn && conn.open) {
+    tx({ type: 'ping', t: Date.now() });
+  } else if (wasOpen && roomCode && retries < 8 && !retryTimer) {
+    scheduleRetry();
+  }
+}, 2000);
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  requestWake();
+  if (conn && conn.open) {
+    tx({ type: 'ping', t: Date.now() });
+    if (Date.now() - lastPongAt > 6000 && roomCode) connect(roomCode, true);
+  } else if (wasOpen && roomCode) {
+    connect(roomCode, true);
+  }
+});
 
 // Auto-join from URL ?room=XXXX
 const qRoom = new URLSearchParams(location.search).get('room');

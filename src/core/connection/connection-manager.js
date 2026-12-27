@@ -78,7 +78,7 @@ export class ConnectionManager extends EventEmitter {
     };
 
     const iv = setInterval(() => {
-      if (Date.now() - lastSeen > 8000) {
+      if (Date.now() - lastSeen > 6500) {
         cleanup();
         try { conn.close(); } catch {}
       }
@@ -104,9 +104,12 @@ export class ConnectionManager extends EventEmitter {
     conn.on('error', cleanup);
   }
 
-  sendTo(playerId, payload) {
+  sendTo(playerId, payload, volatile = false) {
     const entry = this.connections.get(playerId);
     if (entry && entry.conn && entry.conn.open) {
+      if (volatile && entry.conn.dataChannel && entry.conn.dataChannel.bufferedAmount > 32768) {
+        return false;
+      }
       try {
         entry.conn.send(payload);
         return true;

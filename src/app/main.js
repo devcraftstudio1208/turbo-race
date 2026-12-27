@@ -158,7 +158,7 @@ const gameManager = new GameManager(() => ({
     renderResults();
     broadcastPlatformState();
   },
-  sendToPlayer: (playerId, payload) => connMgr.sendTo(playerId, payload),
+  sendToPlayer: (playerId, payload, volatile = false) => connMgr.sendTo(playerId, payload, volatile),
   broadcast: (payload) => connMgr.broadcast(payload)
 }));
 
@@ -1235,6 +1235,9 @@ connMgr.on('client-message', ({ id, data }) => {
       break;
     case 'game_config':
       player.gameData = { ...player.gameData, ...(data.config || {}) };
+      if (gameManager.activeGame && typeof gameManager.activeGame.handleConfig === 'function') {
+        gameManager.activeGame.handleConfig(id, data.config || {});
+      }
       break;
     case 'game_input':
       gameManager.handleInput(id, data.input);

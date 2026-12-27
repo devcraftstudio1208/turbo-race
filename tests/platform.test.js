@@ -1026,3 +1026,137 @@ test('Controller layout keeps HOME beside PROFILE and hides select-game row afte
   assert.equal(gm.validateCommand('solo_phone', 'select_game'), true);
   assert.equal(gm.validateCommand('solo_phone', 'start_match'), true);
 });
+
+test('Dodav Gadi FPV removes duplicate center dash, puts dash opposite steering side, and respects lefty config', () => {
+  const mkCtx = () => {
+    const grad = () => ({ addColorStop() {} });
+    return {
+      save() {}, restore() {}, beginPath() {}, closePath() {}, moveTo() {}, lineTo() {},
+      bezierCurveTo() {}, quadraticCurveTo() {}, arc() {}, arcTo() {}, ellipse() {},
+      rect() {}, clip() {}, fill() {}, stroke() {}, fillRect() {}, strokeRect() {}, clearRect() {},
+      translate() {}, rotate() {}, setLineDash() {}, fillText() {},
+      measureText(s) { return { width: String(s).length * 7 }; },
+      createLinearGradient: grad,
+      createRadialGradient: grad
+    };
+  };
+  const game = new TurboRaceGame({ id: 'turbo-race', name: 'Dodav Gadi' });
+  game.ctx = { hudCtx: mkCtx(), sendToPlayer() {}, broadcast() {} };
+  game.width = 1280;
+  game.height = 720;
+  game.state = 'race';
+  const car = {
+    id: 'p1', slot: 0, name: 'P1', color: '#22d3ee', x: 0, y: 0, z: 0, a: 0, pitch: 0, v: 40,
+    boost: 80, damage: 10, curLap: 1, lapStart: 0, bestLap: Infinity, prog: 5,
+    gear: 'D', displayGear: '3', rpm: 4800, hudKmh: 120, hudRpm: 4800, hudNitro: 80, hudHull: 90,
+    cfg: { model: 'sports' }, inp: { s: 0, g: true, b: false, n: false, d: false, eb: false },
+    steerVis: 0.2, fpv: false, lefty: false
+  };
+  game.cars = [car];
+
+  const dashCalls = [];
+  const origDash = game._drawRealisticDashPod.bind(game);
+  game._drawRealisticDashPod = (...args) => { dashCalls.push(args[14] || null); return origDash(...args); };
+
+  // Chase cam (default): draws ONE centered dash (opts === null)
+  game._playerHud(game.ctx.hudCtx, car, [0, 0, 1280, 720], false);
+  assert.equal(dashCalls.length, 1);
+  assert.equal(dashCalls[0], null);
+
+  // FPV cam (lefty=false): _playerHud draws ZERO dashes; _cockpit draws ONE dash on the RIGHT (opposite left steering wheel)
+  dashCalls.length = 0;
+  car.fpv = true;
+  game._cockpit(game.ctx.hudCtx, car, [0, 0, 1280, 720]);
+  game._playerHud(game.ctx.hudCtx, car, [0, 0, 1280, 720], false);
+  assert.equal(dashCalls.length, 1, 'FPV must draw exactly ONE telemetry dash, never stacked duplicates');
+  assert.ok(dashCalls[0] && dashCalls[0].cx > 640, `Expected FPV dash on RIGHT side when steering is LEFT, got cx=${dashCalls[0]?.cx}`);
+
+  // Switch controller to left-handed (steering RIGHT -> FPV dash flips to LEFT side!)
+  dashCalls.length = 0;
+  game.handleConfig('p1', { lefty: true });
+  assert.equal(car.lefty, true);
+  game._cockpit(game.ctx.hudCtx, car, [0, 0, 1280, 720]);
+  game._playerHud(game.ctx.hudCtx, car, [0, 0, 1280, 720], false);
+  assert.equal(dashCalls.length, 1);
+  assert.ok(dashCalls[0] && dashCalls[0].cx < 640, `Expected FPV dash on LEFT side when steering is RIGHT, got cx=${dashCalls[0]?.cx}`);
+});
+
+test('Connectivity optimization: volatile backpressure drop, immediate discrete input send, and dirty telemetry skip', async () => {
+  const { ConnectionManager } = await import('../src/core/connection/connection-manager.js');
+  const cm = new ConnectionManager();
+  const sent = [];
+  cm.connections.set('p1', {
+    conn: { open: true, dataChannel: { bufferedAmount: 65536 }, send: m => sent.push(m) },
+    iv: 0
+  });
+  assert.equal(cm.sendTo('p1', { type: 'game_tel' }, true), false, 'Volatile telemetry must drop under backpressure');
+  assert.equal(cm.sendTo('p1', { type: 'game_fx' }, false), true, 'Control/FX messages must still send');
+  assert.equal(sent.length, 1);
+
+  const { default: TurboRaceController } = await import('../src/games/turbo-race/controller.js');
+  const inputs = [];
+  const ctrl = new TurboRaceController({ player: { id: 'p1', slot: 0 }, screen: 'gameplay', vibrate() {}, sendInput: p => inputs.push(p), sendAction() {}, sendConfig() {}, setReady() {} });
+  ctrl.held = { 1: 'g' };
+  ctrl._scheduleSend(); // immediate on discrete GAS press
+  assert.equal(inputs.length, 1);
+  assert.equal(inputs[0].g, true);
+  ctrl._scheduleSend(); // duplicate payload skipped
+  assert.equal(inputs.length, 1);
+  ctrl.held = { 1: 'g', 2: 'n' };
+  ctrl._scheduleSend(); // immediate on discrete NITRO press even within 16ms!
+  assert.equal(inputs.length, 2);
+  assert.equal(inputs[1].n, true);
+  ctrl.destroy();
+
+  // Telemetry dirty-check skips identical frames within 250ms and mutates c.inp in-place
+  const mkNode = () => ({
+    children: [],
+    position: { set() {} },
+    rotation: { x: 0, y: 0, z: 0, set() {} },
+    scale: { set() {}, setScalar() {} },
+    visible: true,
+    userData: {},
+    add(...items) { this.children.push(...items); }
+  });
+  const telSent = [];
+  const g = new TurboRaceGame({ id: 'turbo-race', name: 'Dodav Gadi' });
+  g.ctx = {
+    THREE: {
+      Vector3: class { constructor(x=0,y=0,z=0){this.x=x;this.y=y;this.z=z;} },
+      Group: class { constructor(){ return mkNode(); } },
+      Mesh: class { constructor(){ return mkNode(); } },
+      PerspectiveCamera: class { constructor(){ return { position:{ set(){}, copy(){}, lerp(){} }, lookAt(){}, updateProjectionMatrix(){} }; } },
+      PlaneGeometry: class {}, BoxGeometry: class {}, CylinderGeometry: class {}, ConeGeometry: class {}, TorusGeometry: class {},
+      OctahedronGeometry: class {}, RingGeometry: class {}, ExtrudeGeometry: class { translate(){} rotateY(){} }, Shape: class { moveTo(){} lineTo(){} closePath(){} },
+      MeshStandardMaterial: class {}, MeshPhysicalMaterial: class {}, MeshBasicMaterial: class {},
+      CanvasTexture: class { constructor(){ this.wrapS=0; this.wrapT=0; this.repeat={set(){}}; } }
+    },
+    sendToPlayer(id, msg, vol) { telSent.push({ id, msg, vol }); },
+    broadcast() {}
+  };
+  g.scene = mkNode();
+  g.track = {
+    N: 40, HW: 13, railLimit: 20,
+    PT: Array.from({ length: 40 }, (_, i) => ({ x: 0, y: 0, z: i * 10 })),
+    TAN: Array.from({ length: 40 }, () => ({ x: 0, y: 0, z: 1 })),
+    NOR: Array.from({ length: 40 }, () => ({ x: 1, y: 0, z: 0 }))
+  };
+  g.turboAudio = { playBeep() {}, playHorn() {}, playCrash() {}, playFinish() {}, updateEngine() {} };
+  g.preparePlayers([{ id: 'p1', slot: 0, name: 'Racer1', color: '#22d3ee' }]);
+  const c0 = g.cars[0];
+  const inpRef = c0.inp;
+  g.handleInput('p1', { s: 0.5, g: true, b: false, n: false, d: false, eb: false, gear: '2' });
+  assert.equal(c0.inp, inpRef, 'handleInput must mutate c.inp in-place');
+  assert.equal(c0.inp.s, 0.5);
+  assert.equal(c0.gear, '2');
+  g.state = 'count';
+  g.t0 = performance.now();
+  g.lastTel = -999;
+  g.update(0.01);
+  const firstCount = telSent.length;
+  assert.equal(firstCount, 1);
+  assert.equal(telSent[0].vol, true);
+  g.lastTel = -999;
+  g.update(0.01);
+  assert.equal(telSent.length, firstCount, 'Unchanged telemetry within 250ms must be skipped');
+});
