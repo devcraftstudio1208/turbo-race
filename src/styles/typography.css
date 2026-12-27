@@ -1,0 +1,247 @@
+/* =====================================================================
+   TAMARI GAME — CENTRALIZED TYPOGRAPHY SYSTEM
+   One source of truth for font families and per-screen font scopes.
+   Fonts are loaded from Google Fonts in index.html / controller.html.
+   ===================================================================== */
+
+:root {
+  /* Primary & Secondary Platform Typography */
+  --font-primary: 'Play', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-secondary: 'Rajdhani', 'Segoe UI', system-ui, -apple-system, sans-serif;
+
+  /* Console Dashboard */
+  --font-console-heading: var(--font-primary);
+  --font-console-body: var(--font-secondary);
+
+  /* Smartphone Controller */
+  --font-controller: var(--font-primary);
+  --font-controller-body: var(--font-secondary);
+
+  /* Dodav Gadi — Racing */
+  --font-racing-heading: var(--font-primary);
+  --font-racing-hud: var(--font-secondary);
+
+  /* Patang Baaji — Kites */
+  --font-kite-heading: 'Lilita One', 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif;
+  --font-kite-body: 'Nunito', 'Segoe UI', system-ui, -apple-system, sans-serif;
+
+  /* Raja ki Rani — Chess */
+  --font-chess-heading: 'Cinzel', 'Times New Roman', Georgia, serif;
+  --font-chess-body: var(--font-secondary);
+
+  /* Taaj ne rakh Ghare — King Pin */
+  --font-kingpin-heading: 'Pixelify Sans', 'Courier New', ui-monospace, monospace;
+  --font-kingpin-display: 'VT323', 'Courier New', ui-monospace, monospace;
+}
+
+/* =====================================================================
+   1. CONSOLE DASHBOARD SCOPE
+   Outfit: navigation, game names, headings, hero titles.
+   Inter: descriptions, settings, dialogs, player info, general UI text.
+   ===================================================================== */
+
+#console-shell,
+#scr-splash,
+#scr-launch,
+#scr-confirm,
+#scr-setup,
+#scr-pause,
+#scr-results {
+  font-family: var(--font-console-body);
+  font-weight: 400;
+}
+
+#console-shell :is(h1, h2, h3, h4),
+#scr-splash :is(h1, h2, h3, h4),
+#scr-launch :is(h1, h2, h3, h4),
+#scr-confirm :is(h1, h2, h3, h4),
+#scr-setup :is(h1, h2, h3, h4),
+#scr-pause :is(h1, h2, h3, h4),
+#scr-results :is(h1, h2, h3, h4) {
+  font-family: var(--font-console-heading);
+}
+
+/* All console controls default to the console body font... */
+#console-shell button,
+#console-shell input,
+#console-shell select,
+#console-shell textarea,
+.full-page-screen button,
+.full-page-screen input,
+.full-page-screen select,
+.full-page-screen textarea {
+  font-family: var(--font-console-body);
+}
+
+/* ...except primary navigation, which uses the console heading font. */
+#console-shell .nav-link,
+#console-shell .mob-nav-btn {
+  font-family: var(--font-console-heading);
+  font-weight: 700;
+}
+
+#console-shell .hero-title {
+  font-family: var(--font-console-heading);
+  font-weight: 800;
+  line-height: 1.08;
+}
+
+#console-shell .section-heading {
+  font-family: var(--font-console-heading);
+  font-weight: 800;
+}
+
+#console-shell .hero-desc,
+#console-shell .section-sub,
+#console-shell .launch-desc-txt,
+.full-page-screen .launch-desc-txt {
+  font-family: var(--font-console-body);
+  font-weight: 400;
+}
+
+/* Numeric console information stays tabular so values never jitter. */
+#console-shell .hud-num,
+#console-shell .room-code-text,
+#console-shell .stat-val,
+#console-shell .join-code-input,
+#console-shell .status-pill-ready,
+.full-page-screen .hud-num,
+.full-page-screen .room-code-text {
+  font-family: var(--font-console-body);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+#console-shell .join-code-input {
+  font-weight: 700;
+}
+
+/* Initials / monograms are display marks, not body copy. */
+#console-shell .avatar-badge,
+#console-shell .av-monogram {
+  font-family: var(--font-console-heading);
+  font-weight: 800;
+}
+
+#console-shell .gm-tag {
+  font-family: var(--font-console-body);
+  font-weight: 700;
+}
+
+/* =====================================================================
+   2. GAME-SCOPED LAUNCH / RESULTS TITLES
+   The game name uses its own approved heading face; supporting copy stays
+   in the game's body face or the console body face for long paragraphs.
+   ===================================================================== */
+
+#scr-launch[data-game="turbo-race"] .launch-title-txt {
+  font-family: var(--font-racing-heading);
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+#scr-launch[data-game="turbo-race"] .launch-meta-txt {
+  font-family: var(--font-racing-hud);
+  font-weight: 700;
+}
+
+#scr-launch[data-game="patang-baji"] .launch-title-txt {
+  font-family: var(--font-kite-heading);
+  font-weight: 400;
+  letter-spacing: 0.01em;
+}
+#scr-launch[data-game="patang-baji"] .launch-meta-txt {
+  font-family: var(--font-kite-body);
+  font-weight: 700;
+}
+
+#scr-launch[data-game="raja-ni-rani"] .launch-title-txt {
+  font-family: var(--font-chess-heading);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+#scr-launch[data-game="raja-ni-rani"] .launch-meta-txt {
+  font-family: var(--font-chess-body);
+  font-weight: 600;
+}
+
+#scr-launch[data-game="taaj-ne-rakh-ghare"] .launch-title-txt {
+  font-family: var(--font-kingpin-heading);
+  font-weight: 700;
+  letter-spacing: 0;
+}
+#scr-launch[data-game="taaj-ne-rakh-ghare"] .launch-meta-txt {
+  font-family: var(--font-kingpin-heading);
+  font-weight: 500;
+}
+
+#scr-results[data-game="turbo-race"] #res-title {
+  font-family: var(--font-racing-heading);
+  font-weight: 800;
+}
+#scr-results[data-game="patang-baji"] #res-title {
+  font-family: var(--font-kite-heading);
+  font-weight: 400;
+}
+#scr-results[data-game="raja-ni-rani"] #res-title {
+  font-family: var(--font-chess-heading);
+  font-weight: 700;
+}
+#scr-results[data-game="taaj-ne-rakh-ghare"] #res-title {
+  font-family: var(--font-kingpin-heading);
+  font-weight: 700;
+}
+
+/* =====================================================================
+   3. SMARTPHONE CONTROLLER SCOPE
+   Rajdhani: headings, button labels, telemetry, numeric indicators.
+   Inter: longer instructions, connection guidance and help messages.
+   ===================================================================== */
+
+#c-shell {
+  font-family: var(--font-controller);
+}
+
+#c-shell :is(h1, h2, h3, h4) {
+  font-family: var(--font-controller);
+  font-weight: 700;
+}
+
+#c-shell button,
+#c-shell input,
+#c-shell select,
+#c-shell textarea {
+  font-family: var(--font-controller);
+}
+
+#c-shell .c-help,
+#c-shell p,
+#pk-tutorial {
+  font-family: var(--font-controller-body);
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+#pk-tutorial > div:first-child {
+  font-family: var(--font-controller);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+#c-shell .trc-editbar {
+  font-family: var(--font-controller-body);
+  font-weight: 500;
+}
+
+#c-shell .hud-num,
+#c-shell .trc-tel,
+#c-shell .trc-gear-badge,
+#c-shell #trc-pos,
+#c-shell #trc-lap,
+#c-shell #pk-status,
+#c-shell #t-status,
+#c-shell #ch-status,
+#c-shell .trc-gbtn {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}

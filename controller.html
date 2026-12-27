@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <title>Tamari Game — Wireless Controller</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600;700;800&family=Lilita+One&family=Nunito:wght@400;500;600;700;800&family=Pixelify+Sans:wght@400;500;600;700&family=Play:wght@400;700&family=Rajdhani:wght@400;500;600;700&family=VT323&display=swap" rel="stylesheet">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" href="public/branding/tamari-logo.png">
+  <link rel="stylesheet" href="src/styles/typography.css">
+  <link rel="stylesheet" href="src/styles/controller.css">
+</head>
+
+<body>
+  <div id="c-shell">
+    <div id="c-topbar">
+      <div id="c-badge">DISCONNECTED</div>
+      <div class="c-top-actions">
+        <button type="button" class="c-pill" id="c-btn-profile">PROFILE</button>
+        <button type="button" class="c-icon-btn hidden" id="c-btn-pause" aria-label="Pause Game" title="Pause"><span data-gicon="pause" data-gsize="15"></span></button>
+        <button type="button" class="c-icon-btn" id="c-btn-full" aria-label="Toggle Fullscreen" title="Fullscreen"><span data-gicon="expand" data-gsize="15"></span></button>
+      </div>
+    </div>
+
+    <!-- GAME MASTER QUICK BAR -->
+    <div id="c-gm-bar" class="hidden">
+      <span class="gm-pill">GM</span>
+      <select id="c-gm-game" class="c-pill" aria-label="Select Game" style="background:#1e293b">
+        <option value="turbo-race">Dodav Gadi</option>
+        <option value="taaj-ne-rakh-ghare">Taaj ne rakh Ghare</option>
+        <option value="raja-ni-rani">Raja ki Rani</option>
+        <option value="patang-baji">Patang Baaji</option>
+      </select>
+      <button type="button" class="c-pill on" id="c-gm-invite">SELECT</button>
+      <button type="button" class="c-pill on hidden" id="c-gm-proceed">SETUP</button>
+      <button type="button" class="c-pill on hidden" id="c-gm-start">START</button>
+      <button type="button" class="c-pill hidden" id="c-gm-lib">HOME</button>
+    </div>
+
+    <div id="c-main">
+      <!-- JOIN / ROOM ENTRY -->
+      <div id="c-view-join" class="c-card">
+        <img src="public/branding/tamari-logo.png" alt="Tamari Game" style="width:170px;height:auto;margin:0 auto;display:block">
+        <h2 style="margin:0;text-align:center">Join Tamari Game</h2>
+        <div class="c-help" style="font-size:13px;color:#94a3b8;text-align:center">Enter the 4-digit room code shown on the TV / Laptop</div>
+        <input id="c-room-input" class="c-input" inputmode="numeric" maxlength="4" placeholder="1234" aria-label="4-digit Room Code" style="text-align:center;font-size:24px;letter-spacing:6px">
+        <button type="button" class="c-btn-primary ready" id="c-btn-join">JOIN ROOM</button>
+        <button type="button" class="c-pill" id="c-btn-edit-prof-pre">EDIT PROFILE</button>
+      </div>
+
+      <!-- PROFILE EDITOR -->
+      <div id="c-view-profile" class="c-card hidden">
+        <h2 style="margin:0;text-align:center">Player Profile</h2>
+        <div>
+          <div style="font-size:11px;color:#94a3b8;margin-bottom:4px">PLAYER NAME</div>
+          <input id="c-prof-name" class="c-input" maxlength="14" placeholder="Your Name" aria-label="Player Name">
+        </div>
+        <div>
+          <div style="font-size:11px;color:#94a3b8;margin-bottom:4px">CHOOSE AVATAR</div>
+          <div id="c-prof-avatars" class="avatar-grid"></div>
+        </div>
+        <div>
+          <div style="font-size:11px;color:#94a3b8;margin-bottom:4px">PLAYER COLOR</div>
+          <div id="c-prof-colors" class="color-grid"></div>
+        </div>
+        <button type="button" class="c-btn-primary ready" id="c-btn-save-prof">SAVE PROFILE</button>
+      </div>
+
+      <!-- INVITATION CONFIRMATION -->
+      <div id="c-view-invite" class="c-card hidden" style="text-align:center">
+        <div style="font-size:12px;color:#facc15;font-weight:800">GAME INVITATION</div>
+        <h2 id="c-inv-name" style="margin:0;font-size:24px">Game Name</h2>
+        <p id="c-inv-tag" style="margin:0;color:#94a3b8;font-size:13px"></p>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px">
+          <button type="button" class="c-btn-primary danger" id="c-inv-decline">DECLINE</button>
+          <button type="button" class="c-btn-primary ready" id="c-inv-accept">ACCEPT</button>
+        </div>
+      </div>
+
+      <!-- LOBBY WAITING -->
+      <div id="c-view-lobby" class="c-card hidden" style="text-align:center">
+        <h2 style="margin:0">Connected to Lobby</h2>
+        <p id="c-lobby-msg" style="margin:0;color:#94a3b8;font-size:13px">Waiting for Game Master to select a game...</p>
+        <button type="button" class="c-pill danger" id="c-btn-leave">LEAVE ROOM</button>
+      </div>
+
+      <!-- DYNAMIC GAME CONTROLLER MOUNT -->
+      <div id="c-game-mount" class="hidden" style="flex:1;min-height:0;display:flex;flex-direction:column"></div>
+    </div>
+  </div>
+
+  <script src="vendor/three/three.min.js"></script>
+  <script src="vendor/peerjs/peerjs.min.js"></script>
+  <script type="module" src="src/core/controller/controller-app.js"></script>
+</body>
+
+</html>

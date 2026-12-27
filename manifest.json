@@ -1,0 +1,9 @@
+{
+  "name": "Tamari Game Controller",
+  "short_name": "Tamari Pad",
+  "display": "fullscreen",
+  "orientation": "any",
+  "start_url": "controller.html",
+  "background_color": "#050814",
+  "theme_color": "#050814"
+}

@@ -1,0 +1,17 @@
+# Dependencies & logs
+node_modules/
+*.log
+npm-debug.log*
+
+# Secrets & environment
+.env
+.env.*
+
+# Local backups, agent skills, and temporary previews
+_backup_v2/
+.agents/
+_*_preview.html
+
+# OS metadata
+.DS_Store
+Thumbs.db

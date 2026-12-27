@@ -1,0 +1,12 @@
+{
+  "name": "turbo-race-platform",
+  "version": "2.0.0",
+  "description": "Multi-game browser console platform with smartphone wireless controllers",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test tests/**/*.test.js"
+  },
+  "dependencies": {},
+  "devDependencies": {}
+}

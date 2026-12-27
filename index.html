@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <title>Tamari Game — Modern Gaming Platform</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600;700;800&family=Lilita+One&family=Nunito:wght@400;500;600;700;800&family=Pixelify+Sans:wght@400;500;600;700&family=Play:wght@400;700&family=Rajdhani:wght@400;500;600;700&family=VT323&display=swap" rel="stylesheet">
+  <link rel="icon" type="image/png" href="public/branding/tamari-logo.png">
+  <link rel="stylesheet" href="src/styles/typography.css">
+  <link rel="stylesheet" href="src/styles/platform.css">
+</head>
+
+<body>
+  <canvas id="gl"></canvas>
+  <canvas id="hud"></canvas>
+
+  <div id="top-bar" class="hidden">
+    <button type="button" class="g-icon-btn g-icon-btn-md" id="btn-mute" aria-label="Toggle Sound" title="Toggle Sound"><span data-gicon="soundOn" data-gsize="20"></span></button>
+    <button type="button" class="g-icon-btn g-icon-btn-md" id="btn-fullscreen" aria-label="Toggle Fullscreen" title="Toggle Fullscreen"><span data-gicon="expand" data-gsize="20"></span></button>
+    <button type="button" class="g-icon-btn g-icon-btn-md" id="btn-pause" aria-label="Pause Game" title="Pause Game"><span data-gicon="pause" data-gsize="20"></span></button>
+  </div>
+
+  <div id="toast" class="hidden"></div>
+
+  <!-- FULL-SCREEN BLURRED LOADING / NO-INTERNET OVERLAY -->
+  <div id="status-overlay" class="status-overlay hidden" role="dialog" aria-modal="true" aria-live="polite">
+    <div class="status-ov-card">
+      <div id="status-ov-spinner" class="status-ov-spinner"></div>
+      <div id="status-ov-icon" class="status-ov-icon hidden" aria-hidden="true">!</div>
+      <h2 id="status-ov-title" class="status-ov-title">Loading...</h2>
+      <p id="status-ov-sub" class="status-ov-sub">Please wait while the game prepares.</p>
+      <div id="status-ov-actions" class="status-ov-actions hidden">
+        <button type="button" class="btn btn-primary" id="btn-ov-retry">RETRY CONNECTION</button>
+        <button type="button" class="btn btn-green" id="btn-ov-solo">PLAY SOLO OFFLINE</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 1. SPLASH SCREEN -->
+  <section id="scr-splash" class="screen">
+    <div class="panel panel-sm" style="text-align:center">
+      <img src="public/branding/tamari-logo.png" alt="Tamari Game" style="width:min(300px,78vw);height:auto;display:block;margin:0 auto 10px">
+      <p style="color:#94a3b8;margin:0">Play • Connect • Enjoy</p>
+      <div class="spinner"></div>
+      <div id="splash-status" style="color:#22d3ee;font-size:13px;font-weight:600">Initializing Tamari Game Console...</div>
+    </div>
+  </section>
+
+  <!-- 2. MAIN CONSOLE SHELL (TOP HEADER — NO LEFT SIDEBAR) -->
+  <div id="console-shell" class="hidden">
+    <header id="console-header">
+      <div class="header-brand" id="brand-home-btn" tabindex="0" role="button" aria-label="Tamari Game Home">
+        <img src="public/branding/tamari-logo.png" alt="Tamari Game" class="header-logo">
+      </div>
+
+      <nav class="header-nav" aria-label="Primary Navigation">
+        <button type="button" class="nav-link active" data-nav="home">Home</button>
+        <button type="button" class="nav-link" data-nav="games">Games</button>
+        <button type="button" class="nav-link" data-nav="multiplayer">Multiplayer</button>
+        <button type="button" class="nav-link" data-nav="controllers">Controllers</button>
+        <button type="button" class="nav-link" data-nav="settings">Settings</button>
+      </nav>
+
+      <div class="header-right">
+        <button type="button" class="status-chip" id="hdr-room-chip" title="Open Multiplayer Room">
+          <span class="dot-live"></span>
+          <span id="hdr-room-text" class="hud-num">ROOM ---- • 0/8</span>
+        </button>
+        <button type="button" class="g-icon-btn" id="dash-btn-mute" aria-label="Toggle Sound" title="Toggle Sound"><span data-gicon="soundOn" data-gsize="18"></span></button>
+        <button type="button" class="g-icon-btn" id="dash-btn-full" aria-label="Toggle Fullscreen" title="Toggle Fullscreen"><span data-gicon="expand" data-gsize="18"></span></button>
+        <button type="button" class="status-chip" id="hdr-profile-chip" title="Player &amp; Controller Status">
+          <span id="hdr-avatar" class="hdr-avatar-dot"></span>
+          <span id="hdr-player-label">Host</span>
+        </button>
+      </div>
+    </header>
+
+    <main id="console-content">
+      <!-- HOME: FEATURED HERO + 4 PRIMARY GAME CARDS -->
+      <section id="view-home">
+        <div class="hero-banner" id="hero-banner"></div>
+        <div class="section-row">
+          <h2 class="section-heading">Our Games</h2>
+          <span class="section-sub">Select a game to play solo, locally, or online</span>
+        </div>
+        <div id="home-games-grid" class="games-grid"></div>
+      </section>
+
+      <!-- GAMES SHOWCASE -->
+      <section id="view-games" class="hidden">
+        <div class="section-header-bar">
+          <div>
+            <h2 style="margin:0;font-size:26px">Game Library</h2>
+            <p style="margin:4px 0 0;color:#94a3b8;font-size:14px">All four original Tamari Game experiences</p>
+          </div>
+          <div class="segmented" id="games-filter-seg">
+            <button type="button" class="seg-btn active" data-gfilter="all">All (4)</button>
+            <button type="button" class="seg-btn" data-gfilter="3d">3D Games</button>
+            <button type="button" class="seg-btn" data-gfilter="2d">2D Arcade</button>
+          </div>
+        </div>
+        <div id="games-grid" class="games-grid"></div>
+      </section>
+
+      <!-- MULTIPLAYER (LOCAL + ONLINE + 8-SLOT LOBBY) -->
+      <section id="view-multiplayer" class="hidden">
+        <div class="section-header-bar">
+          <div>
+            <h2 style="margin:0;font-size:26px">Multiplayer Hub</h2>
+            <p id="lobby-gm-note" style="margin:4px 0 0;color:#94a3b8;font-size:14px">Play locally on this screen or connect smartphones online</p>
+          </div>
+          <div class="segmented">
+            <button type="button" class="seg-btn active" id="mp-tab-online">Online &amp; Lobby</button>
+            <button type="button" class="seg-btn" id="mp-tab-local">Local Multiplayer</button>
+          </div>
+        </div>
+
+        <!-- ONLINE MULTIPLAYER & 8-SLOT PLAYER LOBBY -->
+        <div id="mp-panel-online">
+          <div class="lobby-grid">
+            <div class="qr-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+                <span style="font-size:11px;font-weight:700;color:#94a3b8">HOST ROOM</span>
+                <div class="segmented" style="padding:2px">
+                  <button type="button" class="seg-btn active" id="btn-priv-private" style="padding:4px 10px;font-size:11px">Private</button>
+                  <button type="button" class="seg-btn" id="btn-priv-public" style="padding:4px 10px;font-size:11px">Public</button>
+                </div>
+              </div>
+              <div id="qr-box"></div>
+              <div class="room-code-text" id="room-code">----</div>
+              <a id="room-url" target="_blank" rel="noopener" style="color:#22d3ee;font-size:11.5px;line-height:1.4;padding:6px 10px;border-radius:8px;background:rgba(15,23,42,0.75);border:1px solid rgba(56,189,248,0.22);overflow-wrap:anywhere;text-decoration:none;display:block;margin-bottom:10px">Open Controller</a>
+              <button type="button" class="btn btn-sec btn-block" id="btn-room-regen" style="margin-bottom:12px">NEW ROOM CODE</button>
+
+              <div style="border-top:1px solid rgba(255,255,255,0.12);padding-top:12px">
+                <div class="qr-sub-label">JOIN A ROOM AS CONTROLLER</div>
+                <div class="join-room-row">
+                  <input id="join-room-code" class="g-input join-code-input" maxlength="4" inputmode="numeric" placeholder="1234" aria-label="Room Code">
+                  <button type="button" class="btn btn-cyan join-submit-btn" id="btn-open-join-room">JOIN</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="glass-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px">
+                <div>
+                  <h3 style="margin:0;font-size:18px">Player Lobby (8 Slots)</h3>
+                  <span id="mp-ready-summary" class="hud-num" style="font-size:13px;color:#4ade80">0 / 8 Connected</span>
+                </div>
+                <button type="button" class="btn btn-primary" id="btn-lobby-pick-game">CHOOSE GAME</button>
+              </div>
+              <div id="players-grid" class="players-grid"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- LOCAL MULTIPLAYER -->
+        <div id="mp-panel-local" class="hidden">
+          <div class="setup-grid" style="margin-bottom:18px">
+            <div class="setup-box">
+              <label>Keyboard Player (P1)</label>
+              <p style="font-size:13px;color:#cbd5e1;margin:0 0 12px">Arrow Keys / WASD to steer or move, Space for action/nitro, Shift to drift.</p>
+              <button type="button" class="btn btn-primary" id="btn-local-add-kb">ADD KEYBOARD</button>
+            </div>
+            <div class="setup-box">
+              <label>Gamepad / Console Controller</label>
+              <div id="local-gamepad-status" style="font-size:13px;color:#cbd5e1;margin-bottom:12px">No gamepads detected. Press any button on a connected gamepad.</div>
+              <button type="button" class="btn btn-cyan" id="btn-scan-gamepads">SCAN GAMEPADS</button>
+            </div>
+            <div class="setup-box">
+              <label>Smartphone Wireless Pads</label>
+              <p style="font-size:13px;color:#cbd5e1;margin:0 0 12px">Up to 8 phones can connect simultaneously via the QR code in Online / Controllers.</p>
+              <button type="button" class="btn btn-sec" id="btn-local-to-ctrl">OPEN QR PAIRING</button>
+            </div>
+          </div>
+          <div class="glass-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px">
+              <h3 style="margin:0">Connected Players</h3>
+              <button type="button" class="btn btn-green" id="btn-local-start-game">SELECT GAME</button>
+            </div>
+            <div id="local-players-grid" class="players-grid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CONTROLLERS CONNECTION SCREEN -->
+      <section id="view-controllers" class="hidden">
+        <h2 style="margin:0 0 6px;font-size:26px">Controller Connection</h2>
+        <p style="margin:0 0 18px;color:#94a3b8;font-size:14px">Connect smartphones, keyboards, or gamepads and assign them to player slots.</p>
+        <div class="lobby-grid">
+          <div class="qr-card">
+            <div style="font-size:12px;font-weight:700;color:#22d3ee;margin-bottom:8px">SCAN WITH SMARTPHONE</div>
+            <div id="ctrl-qr-box"></div>
+            <div id="ctrl-room-code" class="room-code-text">----</div>
+            <div id="ctrl-quick-url" style="font-size:12px;color:#7dd3fc;word-break:break-all;margin-bottom:12px"></div>
+            <a id="ctrl-open-tab" target="_blank" rel="noopener" class="btn btn-primary" style="text-decoration:none;width:100%">OPEN CONTROLLER</a>
+          </div>
+          <div class="glass-card">
+            <h3 style="margin:0 0 12px;font-size:18px">Connected Devices &amp; Player Assignment</h3>
+            <div id="controllers-device-list" class="players-grid"></div>
+            <div style="margin-top:16px;padding-top:14px;border-top:1px solid rgba(255,255,255,0.08);font-size:13px;color:#94a3b8;line-height:1.6">
+              <strong style="color:#fff">How to connect:</strong> Scan the QR code with your phone camera, or open the link above and enter the 4-digit room code. The first phone connected becomes Game Master.
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SETTINGS (2-PANE GLASSMORPHIC) -->
+      <section id="view-settings" class="hidden">
+        <h2 style="margin:0 0 16px;font-size:26px">Settings</h2>
+        <div class="settings-shell">
+          <div class="settings-tabs">
+            <button type="button" class="set-tab active" data-settab="graphics">Graphics</button>
+            <button type="button" class="set-tab" data-settab="audio">Audio</button>
+            <button type="button" class="set-tab" data-settab="controller">Controller</button>
+          </div>
+
+          <div>
+            <!-- Graphics Tab -->
+            <div id="set-pane-graphics">
+              <h3 style="margin:0 0 6px">Graphics Quality</h3>
+              <p style="margin:0 0 14px;color:#94a3b8;font-size:13px">Recommended for this device: <strong id="qual-rec" style="color:#22d3ee"></strong></p>
+              <div class="qual-grid">
+                <button type="button" class="btn btn-sec" data-qual="low">LOW</button>
+                <button type="button" class="btn btn-sec" data-qual="medium">MEDIUM</button>
+                <button type="button" class="btn btn-sec" data-qual="high">HIGH</button>
+                <button type="button" class="btn btn-sec" data-qual="ultra">ULTRA</button>
+              </div>
+              <div class="setup-box" style="margin-top:12px">
+                <label>TV Safe Area / Overscan Padding</label>
+                <button type="button" class="btn btn-sec" id="set-overscan">PADDING: 0PX</button>
+              </div>
+            </div>
+
+            <!-- Audio Tab -->
+            <div id="set-pane-audio" class="hidden">
+              <h3 style="margin:0 0 14px">Audio Settings</h3>
+              <div class="setup-box" style="margin-bottom:12px">
+                <label>Master Volume (<span id="dash-vol-lbl">65%</span>)</label>
+                <input type="range" id="dash-vol" class="g-range" min="0" max="100" value="65" aria-label="Master Volume">
+              </div>
+              <div class="setup-box">
+                <label>Sound Output</label>
+                <button type="button" class="btn btn-sec" id="dash-set-mute">MUTE: OFF</button>
+              </div>
+            </div>
+
+            <!-- Controller Tab -->
+            <div id="set-pane-controller" class="hidden">
+              <h3 style="margin:0 0 14px">Controller Preferences</h3>
+              <div class="setup-grid">
+                <div class="setup-box">
+                  <label>Phone Vibration / Haptics</label>
+                  <button type="button" class="btn btn-sec" id="set-haptics">HAPTICS: ON</button>
+                </div>
+                <div class="setup-box">
+                  <label>Default Steering Sensitivity (<span id="set-sens-lbl">1.0</span>)</label>
+                  <input type="range" id="set-sens" class="g-range" min="0.5" max="2.0" step="0.1" value="1.0" aria-label="Default Steering Sensitivity">
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- MOBILE COMPACT BOTTOM NAV -->
+    <nav id="mobile-nav-bar" aria-label="Mobile Navigation">
+      <button type="button" class="mob-nav-btn active" data-nav="home"><span data-gicon="home" data-gsize="18"></span><span>Home</span></button>
+      <button type="button" class="mob-nav-btn" data-nav="games"><span data-gicon="games" data-gsize="18"></span><span>Games</span></button>
+      <button type="button" class="mob-nav-btn" data-nav="multiplayer"><span data-gicon="multiplayer" data-gsize="18"></span><span>Play</span></button>
+      <button type="button" class="mob-nav-btn" data-nav="controllers"><span data-gicon="controller" data-gsize="18"></span><span>Pads</span></button>
+      <button type="button" class="mob-nav-btn" data-nav="settings"><span data-gicon="settings" data-gsize="18"></span><span>Settings</span></button>
+    </nav>
+  </div>
+
+  <!-- 3. GAME DETAILS & LAUNCH FULL SCREEN -->
+  <section id="scr-launch" class="full-page-screen hidden">
+    <header class="page-topbar">
+      <button type="button" class="g-icon-btn g-icon-btn-md" id="btn-launch-x" aria-label="Back to Console" title="Back"><span data-gicon="back" data-gsize="20"></span></button>
+      <span id="launch-badge" class="game-badge"></span>
+    </header>
+    <div class="page-body launch-body">
+      <div class="launch-hero-page">
+        <div class="launch-art-card">
+          <img id="launch-logo" src="" alt="" class="launch-logo-img">
+        </div>
+        <div class="launch-info-card">
+          <h2 id="launch-title" class="launch-title-txt"></h2>
+          <div id="launch-meta" class="launch-meta-txt"></div>
+          <p id="launch-desc" class="launch-desc-txt"></p>
+          <div class="launch-actions-grid">
+            <button type="button" class="btn btn-primary" id="btn-launch-solo">PLAY SOLO</button>
+            <button type="button" class="btn btn-cyan" id="btn-launch-local">LOCAL MULTIPLAYER</button>
+            <button type="button" class="btn btn-green" id="btn-launch-online" style="grid-column:1 / -1">ONLINE MULTIPLAYER</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. GAME CONFIRMATION (INVITATIONS) FULL SCREEN -->
+  <section id="scr-confirm" class="full-page-screen hidden">
+    <header class="page-topbar">
+      <button type="button" class="g-icon-btn g-icon-btn-md" id="btn-confirm-cancel" aria-label="Cancel Invite" title="Back"><span data-gicon="back" data-gsize="20"></span></button>
+      <span class="game-badge" style="color:var(--gold)">LOBBY INVITATION</span>
+    </header>
+    <div class="page-body centered-page">
+      <div class="glass-card full-inner-card">
+        <h2 id="confirm-title" style="margin:0 0 6px;font-size:clamp(22px,3vw,30px)">Game Invitation Sent</h2>
+        <p style="color:#94a3b8;margin:0 0 14px;font-size:14px" id="confirm-sub">Waiting for players to Accept or Decline on their phones...</p>
+        <div id="confirm-list" style="margin:16px 0;display:flex;flex-direction:column;gap:10px"></div>
+        <div class="page-footer-actions">
+          <button type="button" class="btn btn-primary" id="btn-confirm-proceed">CONTINUE TO SETUP</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. GAME PREPARATION & READY FULL SCREEN -->
+  <section id="scr-setup" class="full-page-screen hidden">
+    <header class="page-topbar">
+      <button type="button" class="g-icon-btn g-icon-btn-md" id="btn-setup-back" aria-label="Back to Console" title="Back"><span data-gicon="back" data-gsize="20"></span></button>
+      <div style="text-align:center;flex:1">
+        <h2 id="setup-title" style="margin:0;font-size:clamp(18px,2.4vw,24px)">Match Preparation</h2>
+        <p style="margin:2px 0 0;color:#94a3b8;font-size:12px" id="setup-sub">Configure match settings and wait for players to ready up</p>
+      </div>
+      <div id="setup-ready-count" class="hud-num status-pill-ready">0 / 0 READY</div>
+    </header>
+    <div class="page-body">
+      <div id="setup-controls" class="setup-grid"></div>
+      <div id="setup-players" class="players-grid" style="margin-top:16px"></div>
+    </div>
+    <footer class="page-bottombar">
+      <button type="button" class="btn btn-green" id="btn-start-match">START GAME</button>
+    </footer>
+  </section>
+
+  <!-- 6. IN-GAME PAUSE & SETTINGS FULL SCREEN -->
+  <section id="scr-pause" class="full-page-screen hidden">
+    <header class="page-topbar">
+      <span class="game-badge" style="color:var(--cyan)">GAME PAUSED</span>
+      <button type="button" class="btn btn-primary" id="btn-resume">RESUME</button>
+    </header>
+    <div class="page-body centered-page">
+      <div class="glass-card full-inner-card">
+        <h2 style="margin:0 0 16px;font-size:26px">Pause &amp; Quick Settings</h2>
+        <div style="font-size:11px;font-weight:700;color:#94a3b8">GRAPHICS QUALITY</div>
+        <div class="qual-grid">
+          <button type="button" class="btn btn-sec" data-qual="low">LOW</button>
+          <button type="button" class="btn btn-sec" data-qual="medium">MEDIUM</button>
+          <button type="button" class="btn btn-sec" data-qual="high">HIGH</button>
+          <button type="button" class="btn btn-sec" data-qual="ultra">ULTRA</button>
+        </div>
+        <div style="font-size:11px;font-weight:700;color:#94a3b8;margin-bottom:6px">MASTER VOLUME</div>
+        <input type="range" id="set-vol" class="g-range" min="0" max="100" value="65" aria-label="Master Volume">
+        <div class="page-footer-actions" style="justify-content:space-between;margin-top:22px">
+          <button type="button" class="btn btn-sec" id="btn-return-library">RETURN HOME</button>
+          <button type="button" class="btn btn-sec" id="btn-return-lobby">LOBBY</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7. RESULTS & PODIUM FULL SCREEN -->
+  <section id="scr-results" class="full-page-screen hidden">
+    <header class="page-topbar">
+      <span class="game-badge" style="color:var(--gold)">MATCH COMPLETE</span>
+    </header>
+    <div class="page-body centered-page">
+      <div class="glass-card full-inner-card">
+        <div class="results-banner">
+          <span class="results-trophy" data-gicon="trophy" data-gsize="36"></span>
+          <h2 id="res-title" style="margin:0;font-size:clamp(24px,3.2vw,34px)">Match Results</h2>
+        </div>
+        <div id="res-list"></div>
+        <div class="page-footer-actions" style="justify-content:center;margin-top:20px">
+          <button type="button" class="btn btn-primary" id="btn-rematch">RESTART</button>
+          <button type="button" class="btn btn-cyan" id="btn-res-library">RETURN HOME</button>
+          <button type="button" class="btn btn-sec" id="btn-res-lobby">LOBBY</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <script src="vendor/three/three.min.js"></script>
+  <script src="vendor/peerjs/peerjs.min.js"></script>
+  <script src="vendor/qrcode/qrcode.js"></script>
+  <script src="config.js"></script>
+  <script type="module" src="src/app/main.js"></script>
+</body>
+
+</html>
